@@ -4,9 +4,13 @@
   "description": "Simulador de Conga Uruguaya con Cartas Españolas, Inteligencia Artificial y Multijugador en Tiempo Real",
   "main": "js/app.js",
   "scripts": {
-    "test": "node test/conga.test.js && node test/e2e.test.js",
+    "test": "node test/conga.test.js && node test/e2e.test.js && node test/properties.test.js",
+    "test:unit": "node test/conga.test.js",
+    "test:e2e": "node test/e2e.test.js",
+    "test:properties": "node test/properties.test.js",
+    "test:bench": "node test/benchmark.test.js",
     "test:browser": "node test/browser.test.js",
-    "test:all": "node test/conga.test.js && node test/e2e.test.js && node test/browser.test.js"
+    "test:all": "node test/conga.test.js && node test/e2e.test.js && node test/properties.test.js && node test/benchmark.test.js && node test/browser.test.js"
   },
   "keywords": [
     "conga",

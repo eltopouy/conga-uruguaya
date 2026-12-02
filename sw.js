@@ -1,62 +1,27 @@
 // sw.js - Service Worker para Conga Uruguaya Offline PWA
 
-const CACHE_NAME = 'conga-uruguaya-v13';
+const CACHE_NAME = 'conga-uruguaya-v14';
 const PRECACHE_ASSETS = [
-    './',
-    './index.html',
-    './css/style.css',
-    './js/engine/CongaEngine.js',
-    './js/engine/CongaBot.js',
-    './js/soundmanager.js',
-    './js/firebasemanager.js',
-    './js/chatmanager.js',
-    './js/app.js',
-    './manifest.json',
-    './assets/cards_tatu/carta_reverso.png',
-    './assets/cards_tatu/Comodin.png',
-    './assets/icons/favicon-64.png',
-    './assets/icons/icon-192.png',
-    './assets/icons/icon-512.png'
+  './', './index.html', './css/style.css', './manifest.json',
+  './js/engine/CongaEngine.js', './js/engine/CongaBot.js',
+  './js/soundmanager.js', './js/firebasemanager.js', './js/chatmanager.js', './js/app.js',
+  './assets/cards_tatu/carta_reverso.png', './assets/cards_tatu/Comodin.png',
+  './assets/icons/favicon-64.png', './assets/icons/icon-192.png', './assets/icons/icon-512.png'
 ];
 
-self.addEventListener('install', (event) => {
-    event.waitUntil(
-        caches.open(CACHE_NAME).then((cache) => {
-            return cache.addAll(PRECACHE_ASSETS);
-        })
-    );
-    self.skipWaiting();
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(PRECACHE_ASSETS)));
+  self.skipWaiting();
 });
 
-self.addEventListener('activate', (event) => {
-    event.waitUntil(
-        caches.keys().then((keys) => {
-            return Promise.all(
-                keys.map((key) => {
-                    if (key !== CACHE_NAME) {
-                        return caches.delete(key);
-                    }
-                })
-            );
-        })
-    );
-    self.clients.claim();
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))));
+  self.clients.claim();
 });
 
-self.addEventListener('fetch', (event) => {
-    // Para llamadas a Firebase, permitir que vayan a la red sin interceptar
-    if (event.request.url.includes('firebaseio.com') || event.request.url.includes('googleapis.com')) {
-        return;
-    }
-
-    event.respondWith(
-        caches.match(event.request).then((cached) => {
-            return cached || fetch(event.request).catch(() => {
-                // Fallback para navegación offline
-                if (event.request.mode === 'navigate') {
-                    return caches.match('./index.html');
-                }
-            });
-        })
-    );
+self.addEventListener('fetch', e => {
+  if (e.request.url.includes('firebaseio.com') || e.request.url.includes('googleapis.com')) return;
+  e.respondWith(caches.match(e.request).then(cached => cached || fetch(e.request).catch(() =>
+    e.request.mode === 'navigate' ? caches.match('./index.html') : undefined
+  )));
 });

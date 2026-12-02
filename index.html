@@ -1,488 +1,225 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Conga Uruguaya Premium - Juego Tradicional de Cartas</title>
-    <meta name="description" content="Juega a la Conga Uruguaya con cartas españolas tradicionales. Modos 1 vs 1 contra Inteligencia Artificial táctica y multijugador online en tiempo real.">
-    <meta name="theme-color" content="#0e381e">
-    <link rel="manifest" href="manifest.json">
-    <link rel="icon" type="image/png" href="assets/icons/favicon-64.png">
-    <link rel="stylesheet" href="css/style.css">
-    <link rel="canonical" href="https://conga.servicioti.com.uy/" />
-    <meta property="og:title" content="Conga Uruguaya Premium - Juego Tradicional de Cartas" />
-    <meta property="og:description" content="Juega a la Conga Uruguaya con cartas españolas tradicionales. Modos 1 vs 1 contra Inteligencia Artificial táctica y multijugador online en tiempo real." />
-    <meta property="og:url" content="https://conga.servicioti.com.uy/" />
-    <meta property="og:type" content="website" />
-    <meta property="og:image" content="https://conga.servicioti.com.uy/assets/cards_tatu/As_de_Oros.png" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>Conga Uruguaya Premium</title>
+  <meta name="description" content="Conga Uruguaya con cartas españolas, IA y multijugador online.">
+  <meta name="theme-color" content="#0e381e">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="assets/icons/favicon-64.png">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="canonical" href="https://conga.servicioti.com.uy/" />
+  <meta property="og:title" content="Conga Uruguaya Premium" />
+  <meta property="og:description" content="Conga Uruguaya con cartas españolas, IA y multijugador online." />
+  <meta property="og:url" content="https://conga.servicioti.com.uy/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="https://conga.servicioti.com.uy/assets/cards_tatu/As_de_Oros.png" />
 
-    <!-- Schema.org JSON-LD (WebApplication + Organization + Person + ImageObject) -->
-    <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@graph": [
-        {
-          "@type": "WebApplication",
-          "@id": "https://conga.servicioti.com.uy/#app",
-          "name": "Conga Uruguaya Premium",
-          "url": "https://conga.servicioti.com.uy/",
-          "applicationCategory": "GameApplication",
-          "operatingSystem": "Web Browser",
-          "description": "Juego tradicional de naipes Conga Uruguaya con inteligencia artificial y multijugador online.",
-          "offers": {
-            "@type": "Offer",
-            "price": "0",
-            "priceCurrency": "UYU"
-          },
-          "image": {
-            "@type": "ImageObject",
-            "url": "https://conga.servicioti.com.uy/assets/cards_tatu/As_de_Oros.png",
-            "contentUrl": "https://conga.servicioti.com.uy/assets/cards_tatu/As_de_Oros.png",
-            "caption": "Conga Uruguaya - Juego de Cartas Españolas",
-            "creditText": "Andrés Franchi Ugartemendía / ServicioTI Uruguay",
-            "copyrightNotice": "Copyright © 2026 Andrés Franchi Ugartemendía - ServicioTI",
-            "license": "https://www.servicioti.com.uy/p/terminos-y-condiciones.html",
-            "acquireLicensePage": "https://www.servicioti.com.uy/p/contacto.html",
-            "creator": {
-              "@type": "Person",
-              "name": "Andrés Franchi Ugartemendía",
-              "url": "https://www.servicioti.com.uy/"
-            },
-            "copyrightHolder": {
-              "@type": "Organization",
-              "name": "ServicioTI",
-              "url": "https://www.servicioti.com.uy/"
-            }
-          },
-          "author": {
-            "@type": "Person",
-            "name": "Andrés Franchi Ugartemendía",
-            "url": "https://www.servicioti.com.uy/"
-          },
-          "publisher": {
-            "@type": "Organization",
-            "name": "ServicioTI",
-            "url": "https://www.servicioti.com.uy/",
-            "logo": {
-              "@type": "ImageObject",
-              "url": "https://www.servicioti.com.uy/favicon.ico",
-              "caption": "ServicioTI Logo",
-              "creditText": "ServicioTI Uruguay",
-              "copyrightNotice": "Copyright © 2026 ServicioTI",
-              "license": "https://www.servicioti.com.uy/p/terminos-y-condiciones.html",
-              "acquireLicensePage": "https://www.servicioti.com.uy/p/contacto.html"
-            }
-          }
-        }
-      ]
-    }
-    </script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Conga Uruguaya","url":"https://conga.servicioti.com.uy/","applicationCategory":"GameApplication"}</script>
 
-    <!-- Firebase SDK Compat -->
-    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
 </head>
 <body>
-    <div id="game-container">
-        <!-- Barra Superior -->
-        <header id="top-bar">
-            <div class="brand-title">
-                <span>🎴</span>
-                <span>CONGA URUGUAYA</span>
-                <span id="room-code-tag" style="display:none; font-size:0.75rem; background:#b7950b; color:#000; padding:2px 6px; border-radius:4px; font-weight:bold;"></span>
-            </div>
-            <div class="top-actions" id="desktop-top-actions">
-                <button id="btn-chat" class="btn-icon" title="Chat y Voz">💬 Chat <span id="top-chat-badge" class="chat-badge-pill" style="display:none;">0</span></button>
-                <button id="btn-marcador" class="btn-icon" title="Ver Marcador">📊 Marcador</button>
-                <button id="btn-guia" class="btn-icon" title="Combinaciones">🎴 Juegos</button>
-                <button id="btn-reglamento" class="btn-icon" title="Reglas">📖 Reglas</button>
-                <button id="btn-config" class="btn-icon" title="Configuración">⚙️</button>
-                <button id="btn-salir" class="btn-icon" title="Salir al Lobby" style="display:none; background:#c0392b;">🚪</button>
-            </div>
-
-            <!-- Menú Hamburguesa para Móvil -->
-            <div id="mobile-menu-container">
-                <button id="btn-menu-hamburguesa" class="btn-icon btn-hamburger" title="Menú de Opciones" aria-label="Abrir menú">☰</button>
-                <div id="dropdown-menu-hamburguesa" class="hamburger-dropdown" style="display:none;">
-                    <button class="hamburger-item" id="h-btn-chat">💬 Chat y Voz <span id="h-chat-badge" class="chat-badge-pill" style="display:none;">0</span></button>
-                    <button class="hamburger-item" id="h-btn-marcador">📊 Marcador</button>
-                    <button class="hamburger-item" id="h-btn-guia">🎴 Guía de Juegos</button>
-                    <button class="hamburger-item" id="h-btn-reglamento">📖 Reglamento</button>
-                    <button class="hamburger-item" id="h-btn-config">⚙️ Configuración</button>
-                    <button class="hamburger-item" id="h-btn-salir" style="display:none; color:#e74c3c; border-top:1px solid rgba(255,255,255,0.15);">🚪 Salir al Lobby</button>
-                </div>
-            </div>
-        </header>
-
-        <!-- Área Superior de Rivales -->
-        <section id="opponents-area"></section>
-
-        <!-- Centro de la Mesa: Mazo de Robo y Pozo de Descarte -->
-        <main id="center-table">
-            <!-- Mazo de Robo (Stock) -->
-            <div class="pile-container" id="stock-pile-container" title="Robar carta del mazo">
-                <div class="card-pile deck-pile" id="deck-pile-element"></div>
-            </div>
-
-            <!-- Pozo de Descarte (Discard Pile) -->
-            <div class="pile-container" id="discard-pile-container" title="Robar o descartar aquí">
-                <div class="card-pile discard-pile-card" id="discard-pile-element"></div>
-            </div>
-        </main>
-
-        <!-- Mesa de Cartas Bajadas (Corte y Acomodo) -->
-        <section id="table-melds-area" style="display:none;">
-            <div id="table-melds-header">
-                <span id="table-melds-title">✂️ Cartas Bajadas del Cortador</span>
-                <div style="display:flex; align-items:center; gap:10px;">
-                    <span id="table-melds-pts"></span>
-                    <button id="btn-ver-resultados-mesa" class="btn-action btn-cut-action" style="padding:6px 14px; font-size:0.9rem; font-weight:800; border-radius:8px;">📊 Ver Resultados</button>
-                </div>
-            </div>
-            <div id="table-melds-container"></div>
-        </section>
-
-        <!-- Banner de Estado y Turno -->
-        <div id="turn-status-banner">
-            <span id="turn-icon">⏳</span>
-            <span id="turn-text">Iniciando partida...</span>
+  <div id="game-container">
+    <header id="top-bar">
+      <div class="brand-title"><span>🎴</span><span>CONGA URUGUAYA</span><span id="room-code-tag" class="room-tag"></span></div>
+      <div class="top-actions" id="desktop-top-actions">
+        <button id="btn-chat" class="btn-icon">💬 Chat <span id="top-chat-badge" class="chat-badge-pill hidden">0</span></button>
+        <button id="btn-marcador" class="btn-icon">📊 Marcador</button>
+        <button id="btn-guia" class="btn-icon">🎴 Juegos</button>
+        <button id="btn-reglamento" class="btn-icon">📖 Reglas</button>
+        <button id="btn-config" class="btn-icon">⚙️</button>
+        <button id="btn-salir" class="btn-icon btn-salir">🚪</button>
+      </div>
+      <div id="mobile-menu-container">
+        <button id="btn-menu-hamburguesa" class="btn-icon btn-hamburger" aria-label="Menú">☰</button>
+        <div id="dropdown-menu-hamburguesa" class="hamburger-dropdown">
+          <button class="hamburger-item" id="h-btn-chat">💬 Chat y Voz <span id="h-chat-badge" class="chat-badge-pill hidden">0</span></button>
+          <button class="hamburger-item" id="h-btn-marcador">📊 Marcador</button>
+          <button class="hamburger-item" id="h-btn-guia">🎴 Juegos</button>
+          <button class="hamburger-item" id="h-btn-reglamento">📖 Reglas</button>
+          <button class="hamburger-item" id="h-btn-config">⚙️ Ajustes</button>
+          <button class="hamburger-item h-salir" id="h-btn-salir">🚪 Salir</button>
         </div>
+      </div>
+    </header>
 
-        <!-- Mano del Jugador -->
-        <section id="player-hand-container">
-            <div class="hand-fan" id="player-hand-fan"></div>
-        </section>
+    <section id="opponents-area"></section>
 
-        <!-- Barra de Acciones del Jugador -->
-        <footer id="player-actions-toolbar">
-            <div class="deadwood-indicator" id="deadwood-badge">
-                <span>Puntos sueltos:</span>
-                <strong id="deadwood-pts">0</strong>
-            </div>
-            <button id="btn-robar-mazo" class="btn-action btn-primary-action">📥 Robar del Mazo</button>
-            <button id="btn-robar-pozo" class="btn-action">♻️ Robar del Pozo</button>
-            <button id="btn-descartar" class="btn-action btn-discard-action" disabled>🎴 Descartar</button>
-            <button id="btn-cortar" class="btn-action btn-cut-action" disabled>✂️ Cortar</button>
-            <button id="btn-auto-ordenar" class="btn-action">🃏 Auto-ordenar</button>
-            <!-- Botones durante Fase de Corte y Acomodo -->
-            <button id="btn-acomodar-todas" class="btn-action" style="display:none; background:#27ae60; color:#fff; font-weight:bold;">🃏 Colocar Mis Cartas</button>
-            <button id="btn-confirmar-corte" class="btn-action btn-cut-action" style="display:none; font-weight:bold;">📊 Ver Resultados</button>
-        </footer>
+    <main id="center-table">
+      <div class="pile-container" id="stock-pile-container"><div class="card-pile deck-pile" id="deck-pile-element"></div></div>
+      <div class="pile-container" id="discard-pile-container"><div class="card-pile discard-pile-card" id="discard-pile-element"></div></div>
+    </main>
 
-        <!-- Botón Flotante Siguiente Mano -->
-        <button id="btn-siguiente-mano">🃏 Siguiente Mano (3s)</button>
+    <section id="table-melds-area">
+      <div id="table-melds-header">
+        <span id="table-melds-title">✂️ Cartas Bajadas</span>
+        <div class="melds-hdr-r"><span id="table-melds-pts"></span><button id="btn-ver-resultados-mesa" class="btn-action btn-cut-action">📊 Resultados</button></div>
+      </div>
+      <div id="table-melds-container"></div>
+    </section>
 
-        <!-- Contenedor de Bocadillos Flotantes de Chat en Mesa -->
-        <div id="floating-speech-bubbles-container"></div>
+    <div id="turn-status-banner"><span id="turn-icon">⏳</span><span id="turn-text">Iniciando...</span></div>
+    <section id="player-hand-container"><div class="hand-fan" id="player-hand-fan"></div></section>
 
-        <!-- Botón Flotante de Chat y Voz -->
-        <button id="floating-chat-btn" class="floating-chat-trigger" title="Abrir Chat y Llamada de Voz" aria-label="Abrir chat" style="display:none;">
-            <span class="chat-icon">💬</span>
-            <span id="chat-status-dot" class="chat-status-dot dot-verde" title="Pronto para interactuar"></span>
-            <span id="chat-unread-badge" class="chat-unread-badge" style="display:none;">0</span>
-            <span id="voice-active-indicator" class="voice-pulse-dot" style="display:none;" title="Llamada de voz activa"></span>
-        </button>
+    <footer id="player-actions-toolbar">
+      <div class="deadwood-indicator" id="deadwood-badge"><span>Sueltas:</span><strong id="deadwood-pts">0</strong></div>
+      <button id="btn-robar-mazo" class="btn-action btn-primary-action">📥 Robar del Mazo</button>
+      <button id="btn-robar-pozo" class="btn-action">♻️ Robar del Pozo</button>
+      <button id="btn-descartar" class="btn-action btn-discard-action" disabled>🎴 Descartar</button>
+      <button id="btn-cortar" class="btn-action btn-cut-action" disabled>✂️ Cortar</button>
+      <button id="btn-auto-ordenar" class="btn-action">🃏 Auto-ordenar</button>
+      <button id="btn-acomodar-todas" class="btn-action btn-acomodar">🃏 Colocar Cartas</button>
+      <button id="btn-confirmar-corte" class="btn-action btn-cut-action hidden">📊 Ver Resultados</button>
+    </footer>
 
-        <!-- Drawer / Modal de Chat y Voz -->
-        <div id="chat-drawer" class="chat-drawer-container" style="display:none;">
-            <div class="chat-drawer-header">
-                <div class="chat-drawer-title">
-                    <span>💬 Chat y Voz</span>
-                    <span id="chat-room-badge" class="chat-room-badge">Sala</span>
-                </div>
-                <button id="btn-close-chat" class="chat-close-btn" title="Cerrar chat (Esc o clic afuera)" aria-label="Cerrar chat">✕</button>
-            </div>
+    <button id="btn-siguiente-mano">🃏 Siguiente Mano (3s)</button>
+    <div id="floating-speech-bubbles-container"></div>
 
-            <!-- Barra de Llamada de Voz (WebRTC) -->
-            <div id="voice-call-bar" class="voice-call-bar">
-                <div class="voice-status-info">
-                    <span id="voice-status-dot" class="voice-status-dot"></span>
-                    <span id="voice-status-text">Llamada de voz desconectada</span>
-                </div>
-                <div class="voice-actions">
-                    <button id="btn-voice-join" class="btn-voice-action btn-voice-call" title="Iniciar o Unirse a la llamada de voz">
-                        📞 Unirse
-                    </button>
-                    <button id="btn-voice-mute" class="btn-voice-action" style="display:none;" title="Silenciar / Activar micrófono">
-                        🎙️
-                    </button>
-                    <button id="btn-voice-deafen" class="btn-voice-action" style="display:none;" title="Silenciar audio entrante">
-                        🔊
-                    </button>
-                    <button id="btn-voice-hangup" class="btn-voice-action btn-voice-hangup" style="display:none;" title="Colgar llamada">
-                        🔴
-                    </button>
-                </div>
-            </div>
+    <button id="floating-chat-btn" class="floating-chat-trigger" aria-label="Chat">
+      <span class="chat-icon">💬</span>
+      <span id="chat-status-dot" class="chat-status-dot dot-verde"></span>
+      <span id="chat-unread-badge" class="chat-unread-badge hidden">0</span>
+      <span id="voice-active-indicator" class="voice-pulse-dot hidden"></span>
+    </button>
 
-            <!-- Historial de Mensajes -->
-            <div id="chat-messages-container" class="chat-messages-container"></div>
-
-            <!-- Reacciones Rápidas -->
-            <div class="quick-reactions-bar">
-                <button class="quick-reaction-btn" data-text="¡Buena jugada! 👏">👏 Buena jugada</button>
-                <button class="quick-reaction-btn" data-text="¡Qué suerte! 🍀">🍀 Suerte</button>
-                <button class="quick-reaction-btn" data-text="¡Vamos! 🔥">🔥 ¡Vamos!</button>
-                <button class="quick-reaction-btn" data-text="¡Casi corto! 🤏">🤏 Casi corto</button>
-                <button class="quick-reaction-btn" data-text="Ufff 😅">😅 Ufff</button>
-                <button class="quick-reaction-btn" data-text="¡Jajaja! 😂">😂 Jajaja</button>
-                <button class="quick-reaction-btn" data-text="¡Conga! 👑">👑 ¡Conga!</button>
-                <button class="quick-reaction-btn" data-text="¿Estás ahí? 👀">👀 ¿Estás?</button>
-            </div>
-
-            <!-- Formulario de Entrada de Texto -->
-            <form id="chat-input-form" class="chat-input-form">
-                <input type="text" id="chat-input-field" placeholder="Escribe un mensaje..." maxlength="120" autocomplete="off" />
-                <button type="submit" id="btn-chat-send" class="btn-chat-send" title="Enviar">➤</button>
-            </form>
+    <div id="chat-drawer" class="chat-drawer-container">
+      <div class="chat-drawer-header">
+        <div class="chat-drawer-title"><span>💬 Chat</span><span id="chat-room-badge" class="chat-room-badge">Sala</span></div>
+        <button id="btn-close-chat" class="chat-close-btn" aria-label="Cerrar">✕</button>
+      </div>
+      <div id="voice-call-bar" class="voice-call-bar">
+        <div class="voice-status-info"><span id="voice-status-dot" class="voice-status-dot"></span><span id="voice-status-text">Voz off</span></div>
+        <div class="voice-actions">
+          <button id="btn-voice-join" class="btn-voice-action btn-voice-call">📞 Unirse</button>
+          <button id="btn-voice-mute" class="btn-voice-action hidden">🎙️</button>
+          <button id="btn-voice-deafen" class="btn-voice-action hidden">🔊</button>
+          <button id="btn-voice-hangup" class="btn-voice-action btn-voice-hangup hidden">🔴</button>
         </div>
-
-        <!-- Audio Remoto para WebRTC -->
-        <audio id="webrtc-remote-audio" autoplay playsinline style="display:none;"></audio>
+      </div>
+      <div id="chat-messages-container" class="chat-messages-container"></div>
+      <div class="quick-reactions-bar">
+        <button class="quick-reaction-btn" data-text="¡Buena jugada! 👏">👏 Buena jugada</button>
+        <button class="quick-reaction-btn" data-text="¡Qué suerte! 🍀">🍀 Suerte</button>
+        <button class="quick-reaction-btn" data-text="¡Vamos! 🔥">🔥 Vamos</button>
+        <button class="quick-reaction-btn" data-text="¡Casi corto! 🤏">🤏 Casi</button>
+        <button class="quick-reaction-btn" data-text="Ufff 😅">😅 Uff</button>
+        <button class="quick-reaction-btn" data-text="¡Jajaja! 😂">😂 Jaja</button>
+        <button class="quick-reaction-btn" data-text="¡Conga! 👑">👑 Conga</button>
+        <button class="quick-reaction-btn" data-text="¿Estás ahí? 👀">👀 ¿Estás?</button>
+      </div>
+      <form id="chat-input-form" class="chat-input-form">
+        <input id="chat-input-field" placeholder="Mensaje..." maxlength="120" autocomplete="off">
+        <button type="submit" id="btn-chat-send" class="btn-chat-send">➤</button>
+      </form>
     </div>
+    <audio id="webrtc-remote-audio" autoplay playsinline class="hidden"></audio>
+  </div>
 
-    <!-- PANTALLA DE INICIO / LOBBY -->
-    <div id="start-screen">
-        <div class="hero-logo">
-            <span>🎴</span>
-            <span>CONGA URUGUAYA</span>
-        </div>
-        <p class="hero-subtitle">El auténtico juego criollo de cartas españolas. Forma escaleras, piernas y corta con menos de 5 puntos o haz Conga.</p>
-
-        <!-- Selector de Apodo estilo Poker -->
-        <div class="lobby-nickname-container" id="lobby-nickname-container">
-            <div class="lobby-nickname-card">
-                <span class="nickname-icon">👤</span>
-                <label for="input-lobby-nombre" class="nickname-label">Tu Apodo en la Mesa:</label>
-                <input type="text" id="input-lobby-nombre" placeholder="Escribe tu apodo..." maxlength="15" value="TÚ" autocomplete="off" spellcheck="false">
-            </div>
-        </div>
-
-        <div class="menu-options-grid">
-            <button id="btn-start-1v1" class="menu-btn primary">🤖 Jugar 1 vs 1 (Contra IA)</button>
-            <button id="btn-start-4p" class="menu-btn">👥 4 Jugadores (Todos vs Todos)</button>
-            <button id="btn-crear-online" class="menu-btn">🌐 Crear Sala Online (Multijugador)</button>
-            <button id="btn-unirse-online" class="menu-btn">🔑 Unirse a Sala Online</button>
-            <button id="btn-ver-reglamento-lobby" class="menu-btn">📖 Reglamento Oficial</button>
-        </div>
-
-        <div id="lobby-salas-publicas" style="margin-top:20px; width:100%; max-width:380px; text-align:left;">
-            <div style="font-size:0.9rem; color:var(--gold); font-weight:bold; margin-bottom:8px;">Salas Públicas en Vivo:</div>
-            <div id="lista-salas-container" style="display:flex; flex-direction:column; gap:6px; max-height:140px; overflow-y:auto;">
-                <div style="color:#888; font-size:0.85rem; text-align:center;">Buscando salas disponibles...</div>
-            </div>
-        </div>
+  <div id="start-screen">
+    <div class="hero-logo"><span>🎴</span><span>CONGA URUGUAYA</span></div>
+    <p class="hero-subtitle">Escaleras, piernas y corte &le; 5 pts.</p>
+    <div class="lobby-nickname-container" id="lobby-nickname-container">
+      <div class="lobby-nickname-card">
+        <span>👤</span><label for="input-lobby-nombre" class="nickname-label">Apodo:</label>
+        <input id="input-lobby-nombre" placeholder="Apodo..." maxlength="15" value="TÚ" autocomplete="off" spellcheck="false">
+      </div>
     </div>
-
-    <!-- MODAL REGLAMENTO -->
-    <div class="modal-overlay" id="modal-reglamento">
-        <div class="modal-card">
-            <div class="modal-header">
-                <h3 class="modal-title">📖 Reglamento de la Conga Uruguaya</h3>
-                <button class="modal-close-btn" data-close="modal-reglamento">&times;</button>
-            </div>
-            <div class="modal-body">
-                <p><strong>Objetivo del Juego:</strong> Ligar tus 7 cartas en combinaciones válidas (escaleras del mismo palo o piernas/tríos del mismo número) y cortar con la menor cantidad de puntos sueltos posible. Los jugadores acumulan puntos ronda tras ronda y son eliminados al superar los 100 puntos.</p>
-
-                <h4 style="color:var(--gold);">1. Reparto y Salida (El Mano):</h4>
-                <ul style="padding-left:18px;">
-                    <li><strong>Reparto de cartas:</strong> Se reparten 7 cartas a cada jugador, excepto a quien es <strong>mano</strong> (primer turno de la ronda), quien recibe <strong>8 cartas</strong>.</li>
-                    <li><strong>Pozo inicial vacío:</strong> Al comenzar la ronda, el pozo de descarte queda completamente vacío (no se destapa carta previa del mazo).</li>
-                    <li><strong>Salida del mano:</strong> El mano inicia la partida directamente jugando: debe descartar 1 de sus 8 cartas sobre la mesa, la cual se convierte en la primera carta del pozo (no roba del mazo).</li>
-                    <li><strong>Turnos siguientes:</strong> A partir de allí, cada jugador en su turno roba 1 carta (del mazo oculto o la carta visible del pozo), completa 8 cartas y descarta 1 al pozo (o corta si cumple las condiciones).</li>
-                </ul>
-
-                <h4 style="color:var(--gold);">2. Combinaciones Válidas (Juegos):</h4>
-                <ul style="padding-left:18px;">
-                    <li><strong>Escalera (Run):</strong> 3 o más cartas consecutivas del mismo palo (ej: 4, 5 y 6 de Espadas).</li>
-                    <li><strong>Pierna / Trío / Cuarteto:</strong> 3 o 4 cartas del mismo número de palos distintos (ej: tres 7s).</li>
-                    <li><strong>Comodín:</strong> Sustituye a cualquier carta para completar una combinación.</li>
-                </ul>
-
-                <h4 style="color:var(--gold);">3. Condiciones para Cortar:</h4>
-                <ul style="padding-left:18px;">
-                    <li><strong>Corte Normal:</strong> Descartar 1 carta y que la suma de tus cartas sueltas sea de <strong>5 puntos o menos</strong>.</li>
-                    <li><strong>Corte en 0 (-10 Puntos):</strong> Ligar todas las 7 cartas (ej: 4 y 3 ligadas). ¡Restas 10 puntos de tu marcador!</li>
-                    <li><strong>¡CONGA LIMPIA! (7 Cartas):</strong> Escalera corrida de 7 cartas del mismo palo sin comodín. ¡Ganas la partida inmediatamente!</li>
-                    <li><strong>Conga con Comodín:</strong> Escalera corrida de 7 cartas con 1 comodín. ¡Restas 25 puntos!</li>
-                </ul>
-
-                <h4 style="color:var(--gold);">4. Acomodo y Castigo al Cortador:</h4>
-                <ul style="padding-left:18px;">
-                    <li>Si el cortador corta con cartas sueltas (1 a 5 pts), los rivales pueden <strong>acomodar</strong> sus cartas sueltas en las combinaciones del cortador para reducir sus puntos.</li>
-                    <li><strong>¡Pasaron al cortador!</strong> Si algún rival empata o tiene menos puntos que el que cortó, el cortador sufre un <strong>castigo de +10 puntos de recargo</strong>, y el rival se anota 0 puntos.</li>
-                </ul>
-            </div>
-            <div class="modal-footer">
-                <button class="btn-action btn-primary-action" data-close="modal-reglamento">Entendido</button>
-            </div>
-        </div>
+    <div class="menu-options-grid">
+      <button id="btn-start-1v1" class="menu-btn primary">🤖 Jugar 1 vs 1</button>
+      <button id="btn-start-4p" class="menu-btn">👥 4 Jugadores</button>
+      <button id="btn-crear-online" class="menu-btn">🌐 Crear Sala</button>
+      <button id="btn-unirse-online" class="menu-btn">🔑 Unirse</button>
+      <button id="btn-ver-reglamento-lobby" class="menu-btn">📖 Reglas</button>
     </div>
-
-    <!-- MODAL GUÍA DE COMBINACIONES -->
-    <div class="modal-overlay" id="modal-guia">
-        <div class="modal-card">
-            <div class="modal-header">
-                <h3 class="modal-title">🎴 Combinaciones y Valores</h3>
-                <button class="modal-close-btn" data-close="modal-guia">&times;</button>
-            </div>
-            <div class="modal-body">
-                <div style="background:rgba(255,255,255,0.05); padding:12px; border-radius:10px;">
-                    <h4 style="color:var(--gold); margin-bottom:6px;">Escalera (Mismo Palo)</h4>
-                    <p style="font-size:0.85rem;">3 o más cartas correlativas: <strong>1, 2, 3</strong> o <strong>10, 11, 12</strong> de un mismo palo. El comodín puede colocarse en cualquier extremo o en el centro.</p>
-                </div>
-                <div style="background:rgba(255,255,255,0.05); padding:12px; border-radius:10px;">
-                    <h4 style="color:var(--gold); margin-bottom:6px;">Pierna / Trío (Mismo Valor)</h4>
-                    <p style="font-size:0.85rem;">3 o 4 cartas del mismo número pero de palos distintos: ej. <strong>5 de Oro, 5 de Copa, 5 de Basto</strong>.</p>
-                </div>
-                <div style="background:rgba(255,255,255,0.05); padding:12px; border-radius:10px;">
-                    <h4 style="color:var(--gold); margin-bottom:6px;">Valores de Cartas Sueltas</h4>
-                    <ul style="padding-left:18px; font-size:0.85rem;">
-                        <li><strong>As (1):</strong> 1 punto</li>
-                        <li><strong>2 al 9:</strong> Su valor numérico</li>
-                        <li><strong>Figuras (10, 11, 12):</strong> 10 puntos cada una</li>
-                        <li><strong>Comodín sin ligar:</strong> 25 puntos</li>
-                    </ul>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button class="btn-action btn-primary-action" data-close="modal-guia">Cerrar</button>
-            </div>
-        </div>
+    <div id="lobby-salas-publicas" class="lobby-rooms">
+      <div class="lobby-rooms-title">Salas Públicas:</div>
+      <div id="lista-salas-container" class="lobby-rooms-list"><div class="empty-rooms">Buscando...</div></div>
     </div>
+  </div>
 
-    <!-- MODAL MARCADOR GENERAL -->
-    <div class="modal-overlay" id="modal-marcador">
-        <div class="modal-card">
-            <div class="modal-header">
-                <h3 class="modal-title">📊 Marcador del Partido</h3>
-                <button class="modal-close-btn" data-close="modal-marcador">&times;</button>
-            </div>
-            <div class="modal-body">
-                <div id="marcador-tabla-container" style="overflow-x:auto;">
-                    <table style="width:100%; border-collapse:collapse; text-align:center;">
-                        <thead>
-                            <tr style="border-bottom:2px solid var(--gold); color:var(--gold);">
-                                <th style="padding:8px;">Jugador</th>
-                                <th style="padding:8px;">Puntos Acumulados</th>
-                                <th style="padding:8px;">Estado</th>
-                            </tr>
-                        </thead>
-                        <tbody id="marcador-tbody"></tbody>
-                    </table>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button class="btn-action btn-primary-action" data-close="modal-marcador">Cerrar</button>
-            </div>
-        </div>
+  <div class="modal-overlay" id="modal-reglamento"><div class="modal-card">
+    <div class="modal-header"><h3 class="modal-title">📖 Reglamento</h3><button class="modal-close-btn" data-close="modal-reglamento">&times;</button></div>
+    <div class="modal-body">
+      <p><strong>Objetivo:</strong> Ligar 7 cartas y cortar con &le; 5 pts. Superar el límite elimina.</p>
+      <ul class="rule-list">
+        <li>7 cartas c/u y <strong>8</strong> al mano (pozo vacío). Robar 1 y descartar 1 o cortar.</li>
+        <li><strong>Escalera:</strong> 3+ del palo. <strong>Pierna:</strong> 3–4 de igual número.</li>
+        <li><strong>0 pts:</strong> -10. <strong>Conga comodín:</strong> -25. <strong>Conga Limpia:</strong> Ganas.</li>
+        <li>1–5 pts: rivales acomodan; si empatan/bajan: +10 castigo.</li>
+      </ul>
     </div>
+    <div class="modal-footer"><button class="btn-action btn-primary-action" data-close="modal-reglamento">Entendido</button></div>
+  </div></div>
 
-    <!-- MODAL CONFIGURACIÓN -->
-    <div class="modal-overlay" id="modal-config">
-        <div class="modal-card">
-            <div class="modal-header">
-                <h3 class="modal-title">⚙️ Configuración del Juego</h3>
-                <button class="modal-close-btn" data-close="modal-config">&times;</button>
-            </div>
-            <div class="modal-body">
-                <label style="display:flex; justify-content:space-between; align-items:center;">
-                    <span>Tu Nombre:</span>
-                    <input type="text" id="cfg-nombre" value="TÚ" maxlength="15" style="padding:6px 10px; border-radius:6px; border:1px solid #555; background:#111; color:#fff;">
-                </label>
-                <label style="display:flex; justify-content:space-between; align-items:center;">
-                    <span>Límite de Puntos:</span>
-                    <select id="cfg-limite-puntos" style="padding:6px 10px; border-radius:6px; border:1px solid #555; background:#111; color:#fff;">
-                        <option value="50">50 Puntos (Rápida)</option>
-                        <option value="100" selected>100 Puntos (Estándar)</option>
-                        <option value="150">150 Puntos (Larga)</option>
-                    </select>
-                </label>
-                <label style="display:flex; justify-content:space-between; align-items:center;">
-                    <span>Cantidad de Cartas:</span>
-                    <select id="cfg-deck-size" style="padding:6px 10px; border-radius:6px; border:1px solid #555; background:#111; color:#fff;">
-                        <option value="48" selected>48 Cartas (Con 8 y 9)</option>
-                        <option value="40">40 Cartas (Sin 8 y 9)</option>
-                    </select>
-                </label>
-                <label style="display:flex; justify-content:space-between; align-items:center;">
-                    <span>Comodines en el mazo:</span>
-                    <input type="checkbox" id="cfg-comodines" checked style="width:20px; height:20px;">
-                </label>
-                <label style="display:flex; justify-content:space-between; align-items:center;">
-                    <span>Sonido y Efectos:</span>
-                    <input type="checkbox" id="cfg-sonido" checked style="width:20px; height:20px;">
-                </label>
-                <label style="display:flex; justify-content:space-between; align-items:center;">
-                    <span>Ver puntos en cada carta:</span>
-                    <input type="checkbox" id="cfg-mostrar-puntos" style="width:20px; height:20px;">
-                </label>
-            </div>
-            <div class="modal-footer">
-                <button class="btn-action btn-primary-action" id="btn-guardar-config">Guardar</button>
-            </div>
-        </div>
+  <div class="modal-overlay" id="modal-guia"><div class="modal-card">
+    <div class="modal-header"><h3 class="modal-title">🎴 Juegos y Puntos</h3><button class="modal-close-btn" data-close="modal-guia">&times;</button></div>
+    <div class="modal-body">
+      <div class="info-box"><h4>Juegos</h4><p>Escalera (mismo palo) o Pierna (mismo número).</p></div>
+      <div class="info-box"><h4>Valores</h4><ul class="rule-list"><li>As: 1</li><li>2–9: Valor</li><li>10–12: 10</li><li>Comodín: 25</li></ul></div>
     </div>
+    <div class="modal-footer"><button class="btn-action btn-primary-action" data-close="modal-guia">Cerrar</button></div>
+  </div></div>
 
-    <!-- MODAL FIN DE RONDA -->
-    <div class="modal-overlay" id="modal-fin-ronda">
-        <div class="modal-card">
-            <div class="modal-header">
-                <h3 class="modal-title" id="fin-ronda-title">🏆 Fin de Ronda</h3>
-                <button class="modal-close-btn" id="btn-header-siguiente-mano" title="Continuar a Siguiente Mano">&times;</button>
-            </div>
-            <div class="modal-body" id="fin-ronda-body">
-                <!-- Se inyecta dinámicamente los melds y puntos de todos -->
-            </div>
-            <div class="modal-footer" style="display:flex; flex-direction:column; gap:8px;">
-                <button class="btn-action" id="btn-reenganchar" style="width:100%; justify-content:center; display:none; background:linear-gradient(135deg, #27ae60, #2ecc71); color:#fff; font-weight:bold; font-size:1rem; padding:10px;">🔄 Reengancharse al Partido</button>
-                <button class="btn-action btn-cut-action" id="btn-cerrar-fin-ronda" style="width:100%; justify-content:center; font-size:1.05rem; font-weight:900; padding:12px;">🃏 Siguiente Mano (Nueva Ronda)</button>
-            </div>
-        </div>
+  <div class="modal-overlay" id="modal-marcador"><div class="modal-card">
+    <div class="modal-header"><h3 class="modal-title">📊 Marcador</h3><button class="modal-close-btn" data-close="modal-marcador">&times;</button></div>
+    <div class="modal-body"><div id="marcador-tabla-container"><table class="score-tbl"><thead><tr><th>Jugador</th><th>Puntos</th><th>Estado</th></tr></thead><tbody id="marcador-tbody"></tbody></table></div></div>
+    <div class="modal-footer"><button class="btn-action btn-primary-action" data-close="modal-marcador">Cerrar</button></div>
+  </div></div>
+
+  <div class="modal-overlay" id="modal-config"><div class="modal-card">
+    <div class="modal-header"><h3 class="modal-title">⚙️ Configuración</h3><button class="modal-close-btn" data-close="modal-config">&times;</button></div>
+    <div class="modal-body">
+      <label class="field-row"><span>Nombre:</span><input id="cfg-nombre" value="TÚ" maxlength="15" class="modal-input"></label>
+      <label class="field-row"><span>Límite:</span><select id="cfg-limite-puntos" class="modal-input"><option value="50">50 Pts</option><option value="100" selected>100 Pts</option><option value="150">150 Pts</option></select></label>
+      <label class="field-row"><span>Mazo:</span><select id="cfg-deck-size" class="modal-input"><option value="48" selected>48</option><option value="40">40</option></select></label>
+      <label class="field-row"><span>Comodines:</span><input type="checkbox" id="cfg-comodines" checked class="field-check"></label>
+      <label class="field-row"><span>Sonido:</span><input type="checkbox" id="cfg-sonido" checked class="field-check"></label>
+      <label class="field-row"><span>Ver puntos:</span><input type="checkbox" id="cfg-mostrar-puntos" class="field-check"></label>
     </div>
+    <div class="modal-footer"><button class="btn-action btn-primary-action" id="btn-guardar-config">Guardar</button></div>
+  </div></div>
 
-    <!-- MODAL SALAS ONLINE (CREAR / UNIRSE) -->
-    <div class="modal-overlay" id="modal-sala">
-        <div class="modal-card">
-            <div class="modal-header">
-                <h3 class="modal-title" id="modal-sala-title">🌐 Sala Online</h3>
-                <button class="modal-close-btn" data-close="modal-sala">&times;</button>
-            </div>
-            <div class="modal-body" id="modal-sala-body">
-                <!-- Formulario Crear Sala Online -->
-                <div id="form-crear-sala" style="display:none; flex-direction:column; gap:12px; text-align:left;">
-                    <label style="font-size:0.9rem; color:#ddd; font-weight:bold;">👤 Tu Apodo / Nombre en la Mesa:</label>
-                    <input type="text" id="input-crear-nombre" placeholder="Ej: Anfitrión, Martín..." maxlength="15" style="padding:10px 14px; font-size:1rem; border-radius:8px; border:1px solid rgba(241, 196, 15, 0.5); background:#0a1a0f; color:#fff; font-weight:600;">
-                    <p style="font-size:0.8rem; color:#aaa; margin:0;">Elige el nombre con el que tus rivales te verán jugar en la mesa.</p>
-                    <button class="btn-action btn-primary-action" id="btn-confirmar-crear" style="justify-content:center; padding:12px; font-size:1rem; margin-top:4px;">🚀 Crear Sala y Esperar Rival</button>
-                </div>
-
-                <!-- Formulario Unirse a Sala Online -->
-                <div id="form-unirse-sala" style="display:none; flex-direction:column; gap:12px; text-align:left;">
-                    <label style="font-size:0.9rem; color:#ddd; font-weight:bold;">👤 Tu Apodo / Nombre en la Mesa:</label>
-                    <input type="text" id="input-unirse-nombre" placeholder="Ej: Invitado, Pedro..." maxlength="15" style="padding:10px 14px; font-size:1rem; border-radius:8px; border:1px solid rgba(241, 196, 15, 0.5); background:#0a1a0f; color:#fff; font-weight:600;">
-                    <label style="font-size:0.9rem; color:#ddd; font-weight:bold;">🔑 Código de Sala (Ej: CG-A89F):</label>
-                    <input type="text" id="input-codigo-sala" placeholder="CG-XXXX" maxlength="10" style="padding:10px; font-size:1.1rem; text-transform:uppercase; text-align:center; border-radius:8px; border:2px solid var(--gold); background:#0a1a0f; color:#fff; font-weight:bold; letter-spacing:1px;">
-                    <button class="btn-action btn-primary-action" id="btn-confirmar-unirse" style="justify-content:center; padding:12px; font-size:1rem;">Entrar a la Sala</button>
-                </div>
-
-                <div id="info-sala-espera" style="display:none; text-align:center;">
-                    <div style="font-size:0.9rem; color:#ccc;">Código de Invitación:</div>
-                    <div id="sala-codigo-display" style="font-size:2rem; font-weight:900; color:var(--gold); margin:8px 0; letter-spacing:2px;"></div>
-                    <p style="font-size:0.85rem; color:#aaa;">Comparte este código con tus amigos para que se unan a la partida.</p>
-                    <div id="sala-lista-jugadores" style="margin:16px 0; display:flex; flex-direction:column; gap:6px;"></div>
-                    <button class="btn-action btn-cut-action" id="btn-host-iniciar" style="width:100%; justify-content:center; display:none;">¡Comenzar Partida!</button>
-                </div>
-            </div>
-        </div>
+  <div class="modal-overlay" id="modal-fin-ronda"><div class="modal-card">
+    <div class="modal-header"><h3 class="modal-title" id="fin-ronda-title">🏆 Fin de Ronda</h3><button class="modal-close-btn" id="btn-header-siguiente-mano">&times;</button></div>
+    <div class="modal-body" id="fin-ronda-body"></div>
+    <div class="modal-footer stack">
+      <button class="btn-action btn-full btn-reeng" id="btn-reenganchar">🔄 Reengancharse</button>
+      <button class="btn-action btn-cut-action btn-full btn-fin-next" id="btn-cerrar-fin-ronda">🃏 Siguiente Mano</button>
     </div>
+  </div></div>
 
-    <!-- Scripts de la Aplicación -->
-    <script src="js/engine/CongaEngine.js"></script>
-    <script src="js/engine/CongaBot.js"></script>
-    <script src="js/soundmanager.js"></script>
-    <script src="js/firebasemanager.js"></script>
-    <script src="js/chatmanager.js"></script>
-    <script src="js/app.js"></script>
+  <div class="modal-overlay" id="modal-sala"><div class="modal-card">
+    <div class="modal-header"><h3 class="modal-title" id="modal-sala-title">🌐 Sala Online</h3><button class="modal-close-btn" data-close="modal-sala">&times;</button></div>
+    <div class="modal-body" id="modal-sala-body">
+      <div id="form-crear-sala" class="stack hidden">
+        <label class="lbl">👤 Apodo:</label>
+        <input id="input-crear-nombre" class="modal-input modal-input-gold" placeholder="Anfitrión..." maxlength="15">
+        <button class="btn-action btn-primary-action btn-full" id="btn-confirmar-crear">🚀 Crear Sala</button>
+      </div>
+      <div id="form-unirse-sala" class="stack hidden">
+        <label class="lbl">👤 Apodo:</label>
+        <input id="input-unirse-nombre" class="modal-input modal-input-gold" placeholder="Invitado..." maxlength="15">
+        <label class="lbl">🔑 Código:</label>
+        <input id="input-codigo-sala" class="modal-code-input" placeholder="CG-XXXX" maxlength="10">
+        <button class="btn-action btn-primary-action btn-full" id="btn-confirmar-unirse">Entrar</button>
+      </div>
+      <div id="info-sala-espera" class="hidden" style="text-align:center;">
+        <div class="muted">Código:</div>
+        <div id="sala-codigo-display" class="sala-code"></div>
+        <div id="sala-lista-jugadores" class="stack-tight"></div>
+        <button class="btn-action btn-cut-action btn-full hidden" id="btn-host-iniciar">¡Comenzar!</button>
+      </div>
+    </div>
+  </div></div>
+
+  <script src="js/engine/CongaEngine.js"></script>
+  <script src="js/engine/CongaBot.js"></script>
+  <script src="js/soundmanager.js"></script>
+  <script src="js/firebasemanager.js"></script>
+  <script src="js/chatmanager.js"></script>
+  <script src="js/app.js"></script>
 </body>
 </html>

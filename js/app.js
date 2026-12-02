@@ -1,2281 +1,636 @@
-// js/app.js
-// Controlador Principal de Interfaz y Flujo de Juego para Conga Uruguaya
+// js/app.js - Controlador Principal Conga Uruguaya
 
 let engine = new CongaEngine();
-let bot = new CongaBot('normal');
-let sound = new SoundManager();
-window.engine = engine;
-window.sound = sound;
+const bot = new CongaBot('normal'), sound = new SoundManager();
+Object.assign(window, { engine, sound });
 
-let modoJuego = 'singleplayer'; // 'singleplayer' | 'multiplayer'
-let miSeat = 0;
-let miRol = 'creador'; // 'creador' | 'invitado'
-let selectedCardIndex = null;
-let autoAdvanceInterval = null;
-let isBotThinking = false;
-let lastCardTapTracker = { cardId: null, timestamp: 0 };
+let modoJuego = 'singleplayer', miSeat = 0, miRol = 'creador', selIdx = null;
+let nextTimer = null, botBusy = false, tapTrack = { id: null, ts: 0 };
+let cCardW = 128, cCardOv = -18, lastW = -1, lastH = -1;
+const seenKeys = new Set();
 
-Object.defineProperty(window, 'miSeat', {
-    get: () => miSeat,
-    set: (val) => { miSeat = val; },
-    configurable: true
-});
-Object.defineProperty(window, 'modoJuego', {
-    get: () => modoJuego,
-    set: (val) => { modoJuego = val; },
-    configurable: true
-});
-Object.defineProperty(window, 'miRol', {
-    get: () => miRol,
-    set: (val) => { miRol = val; },
-    configurable: true
-});
+const doc = document, win = window, ls = localStorage, $ = id => doc.getElementById(id);
+const playSnd = n => sound?.play(n);
+const showEl = (el, v) => { if (el) el.style.display = v; };
+const setVis = (el, c, d = 'inline-flex') => showEl(el, c ? d : 'none');
+const setTxt = (id, t) => { const e = $(id); if (e) e.innerText = t; };
+const setVal = (id, v) => { const e = $(id); if (e) e.value = v; };
+const chk = (id, v) => { const e = $(id); if (e) e.checked = v; };
+const FM = () => win.FirebaseManager;
+const CM = () => win.ChatManager;
+const isGuest = () => modoJuego === 'multiplayer' && miRol !== 'creador';
+const isMob = () => (win.innerWidth || 1024) <= 768;
+const canDisc = () => engine.turnoSeat === miSeat && engine.fase === 'descartar';
+const canDraw = () => engine.turnoSeat === miSeat && engine.fase === 'robar';
+const me = () => engine.players[miSeat];
+const syncMP = () => { if (modoJuego === 'multiplayer') FM().sincronizarEstado(engine); };
+const syncUI = () => { syncMP(); renderJuego(); };
+const sendAct = (t, p) => FM().enviarAccion(t, p);
+const cUrl = c => typeof c?.getAssetUrl === 'function' ? c.getAssetUrl() : new Carta(c?.valor, c?.palo, c?.esComodin, c?.id).getAssetUrl();
+const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const fanTf = (i, n, a, y, tx = 0) => `${tx ? `translateX(${tx}px) ` : ''}rotate(${(i - (n - 1) / 2) * a}deg) translateY(${Math.abs(i - (n - 1) / 2) * y}px)`;
+const mapCard = c => new Carta(c.valor, c.palo, c.esComodin, c.id), mapM = a => (a || []).map(mapCard), mapMM = a => (a || []).map(mapM);
+const clamp = (n, a, b) => Math.max(a, Math.min(b, Math.round(n)));
+const mk = (tag, cls, txt) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.innerText = txt; return e; };
+const oppName = p => { const n = p?.name?.trim(); return (!n || n.toUpperCase() === 'TÚ') ? (modoJuego === 'multiplayer' ? 'Rival' : `Bot ${p?.seat === 1 ? 'Tatú' : (p?.seat === 2 ? 'Gaucho' : 'Pampero')}`) : n; };
+const cutLbl = c => { const n = c?.cortadorNombre?.trim(); return (!n || n.toUpperCase() === 'TÚ') ? (c?.cortadorSeat === miSeat ? 'Tú' : 'el Rival') : n; };
 
-// Helpers de sonido
-function playSound(name) {
-    if (sound) sound.play(name);
+Object.defineProperty(win, 'miSeat', { get: () => miSeat, set: v => { miSeat = v; }, configurable: true });
+Object.defineProperty(win, 'modoJuego', { get: () => modoJuego, set: v => { modoJuego = v; }, configurable: true });
+Object.defineProperty(win, 'miRol', { get: () => miRol, set: v => { miRol = v; }, configurable: true });
+
+const NICKS = ['input-lobby-nombre', 'input-crear-nombre', 'input-unirse-nombre', 'cfg-nombre'];
+
+function setNick(name) {
+  const clean = name?.trim(); if (!clean) return;
+  engine.config.nombreJugador = clean;
+  try {
+    ls.setItem('conga_nickname', clean);
+    const cfg = JSON.parse(ls.getItem('conga_config') || '{}');
+    cfg.nombreJugador = clean; ls.setItem('conga_config', JSON.stringify(cfg));
+  } catch (_) {}
+  NICKS.forEach(id => { const el = $(id); if (el && el.value !== clean) el.value = clean; });
+  if (engine.players[miSeat]) engine.players[miSeat].name = clean;
 }
 
-// -------------------------------------------------------------
-// INICIALIZACIÓN Y CONFIGURACIÓN (GESTIÓN DE APODO ESTILO POKER)
-// -------------------------------------------------------------
-function getPlayerNickname() {
-    let name = engine.config.nombreJugador;
-    try {
-        const stored = localStorage.getItem('conga_nickname');
-        if (stored && stored.trim()) name = stored.trim();
-    } catch(e) {}
-    if (!name || name.trim() === '' || name.trim().toUpperCase() === 'TÚ') {
-        return 'TÚ';
-    }
-    return name.trim();
+function loadCfg() {
+  try {
+    let nick = ls.getItem('conga_nickname');
+    const s = ls.getItem('conga_config'), cfg = engine.config;
+    if (s) { const p = JSON.parse(s); Object.assign(cfg, p); if (!nick && p.nombreJugador) nick = p.nombreJugador; }
+    cfg.nombreJugador = nick?.trim() || cfg.nombreJugador || 'TÚ';
+    NICKS.forEach(id => setVal(id, cfg.nombreJugador));
+    setVal('cfg-limite-puntos', cfg.limitePuntos || 100);
+    setVal('cfg-deck-size', cfg.deckSize || 48);
+    chk('cfg-comodines', cfg.conComodines !== false);
+    chk('cfg-sonido', !sound.muted);
+    chk('cfg-mostrar-puntos', cfg.mostrarPuntosCartas === true);
+  } catch (_) {}
 }
 
-function setPlayerNickname(newName) {
-    if (!newName) return;
-    const clean = newName.trim();
-    if (!clean) return;
-    engine.config.nombreJugador = clean;
-    try {
-        localStorage.setItem('conga_nickname', clean);
-        const saved = localStorage.getItem('conga_config');
-        const cfg = saved ? JSON.parse(saved) : {};
-        cfg.nombreJugador = clean;
-        localStorage.setItem('conga_config', JSON.stringify(cfg));
-    } catch(e) {}
-
-    // Sincronizar todos los inputs en la UI
-    ['input-lobby-nombre', 'input-crear-nombre', 'input-unirse-nombre', 'cfg-nombre'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el && el.value !== clean) el.value = clean;
-    });
-
-    if (engine && engine.players && engine.players[miSeat]) {
-        engine.players[miSeat].name = clean;
-    }
-}
-
-function cargarConfigLocal() {
-    try {
-        let nick = localStorage.getItem('conga_nickname');
-        const saved = localStorage.getItem('conga_config');
-        if (saved) {
-            const parsed = JSON.parse(saved);
-            engine.config = { ...engine.config, ...parsed };
-            if (!nick && parsed.nombreJugador) nick = parsed.nombreJugador;
-        }
-        if (nick && nick.trim()) {
-            engine.config.nombreJugador = nick.trim();
-        } else if (!engine.config.nombreJugador) {
-            engine.config.nombreJugador = 'TÚ';
-        }
-
-        const currentNick = engine.config.nombreJugador;
-        ['input-lobby-nombre', 'input-crear-nombre', 'input-unirse-nombre', 'cfg-nombre'].forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.value = currentNick;
-        });
-
-        const cfgLim = document.getElementById('cfg-limite-puntos');
-        const cfgDeck = document.getElementById('cfg-deck-size');
-        const cfgJokers = document.getElementById('cfg-comodines');
-        const cfgSound = document.getElementById('cfg-sonido');
-        const cfgPoints = document.getElementById('cfg-mostrar-puntos');
-        if (cfgLim) cfgLim.value = engine.config.limitePuntos || 100;
-        if (cfgDeck) cfgDeck.value = engine.config.deckSize || 48;
-        if (cfgJokers) cfgJokers.checked = engine.config.conComodines !== false;
-        if (cfgSound) cfgSound.checked = !sound.muted;
-        if (cfgPoints) cfgPoints.checked = engine.config.mostrarPuntosCartas === true;
-    } catch (e) {}
-}
-
-function guardarConfigLocal() {
-    try {
-        const cfgName = document.getElementById('cfg-nombre').value.trim() || 'TÚ';
-        const cfgLim = parseInt(document.getElementById('cfg-limite-puntos').value) || 100;
-        const cfgDeck = parseInt(document.getElementById('cfg-deck-size').value) || 48;
-        const cfgJokers = document.getElementById('cfg-comodines').checked;
-        const cfgSound = document.getElementById('cfg-sonido').checked;
-        const cfgPoints = document.getElementById('cfg-mostrar-puntos') ? document.getElementById('cfg-mostrar-puntos').checked : false;
-
-        setPlayerNickname(cfgName);
-        engine.config.limitePuntos = cfgLim;
-        engine.config.deckSize = cfgDeck;
-        engine.config.conComodines = cfgJokers;
-        engine.config.mostrarPuntosCartas = cfgPoints;
-        sound.setMuted(!cfgSound);
-
-        localStorage.setItem('conga_config', JSON.stringify({
-            nombreJugador: cfgName,
-            limitePuntos: cfgLim,
-            deckSize: cfgDeck,
-            conComodines: cfgJokers,
-            mostrarPuntosCartas: cfgPoints
-        }));
-
-        cerrarModal('modal-config');
-        if (engine.players[miSeat]) engine.players[miSeat].name = cfgName;
-        renderJuego();
-    } catch (e) {}
-}
-
-// -------------------------------------------------------------
-// INICIO DE PARTIDAS
-// -------------------------------------------------------------
-window.iniciarSolo = function(numJugadores = 2) {
-    modoJuego = 'singleplayer';
-    miSeat = 0;
-    miRol = 'creador';
-    selectedCardIndex = null;
-    ocultarBotonSiguienteMano();
-
-    const startScreen = document.getElementById('start-screen');
-    if (startScreen) startScreen.style.display = 'none';
-
-    actualizarVisibilidadSalir(true);
-
-    engine.configurarPartida(numJugadores);
-    playSound('shuffle');
-
-    if (window.ChatManager) {
-        window.ChatManager.habilitarChat(false);
-    }
-
+function saveCfg() {
+  try {
+    const n = $('cfg-nombre')?.value.trim() || 'TÚ', cfg = {
+      nombreJugador: n, limitePuntos: parseInt($('cfg-limite-puntos')?.value) || 100,
+      deckSize: parseInt($('cfg-deck-size')?.value) || 48, conComodines: $('cfg-comodines')?.checked !== false,
+      mostrarPuntosCartas: Boolean($('cfg-mostrar-puntos')?.checked)
+    };
+    setNick(n); Object.assign(engine.config, cfg);
+    sound.setMuted($('cfg-sonido')?.checked === false);
+    ls.setItem('conga_config', JSON.stringify(cfg));
+    cerrarModal('modal-config');
+    if (engine.players[miSeat]) engine.players[miSeat].name = n;
     renderJuego();
+  } catch (_) {}
+}
 
-    // Si el primer turno le corresponde a un bot
-    verificarTurnoBot();
+const setSalir = m => { setVis($('btn-salir'), m, 'block'); setVis($('h-btn-salir'), m, 'flex'); };
+
+window.iniciarSolo = function (n = 2) {
+  modoJuego = 'singleplayer'; miSeat = 0; miRol = 'creador'; selIdx = null;
+  stopNext(); showEl($('start-screen'), 'none'); setSalir(true);
+  engine.configurarPartida(n); playSnd('shuffle'); CM()?.habilitarChat(false);
+  renderJuego(); botTurn();
 };
 
-function actualizarVisibilidadSalir(mostrar) {
-    const btnSalir = document.getElementById('btn-salir');
-    if (btnSalir) btnSalir.style.display = mostrar ? 'block' : 'none';
-    const hBtnSalir = document.getElementById('h-btn-salir');
-    if (hBtnSalir) hBtnSalir.style.display = mostrar ? 'flex' : 'none';
-}
-
 function salirAlLobby() {
-    if (modoJuego === 'multiplayer' && window.FirebaseManager) {
-        window.FirebaseManager.desconectar();
-    }
-    if (window.ChatManager) {
-        window.ChatManager.habilitarChat(false);
-        window.ChatManager.limpiarMensajes();
-    }
-    ocultarBotonSiguienteMano();
-    isBotThinking = false;
-    engine.partidoIniciado = false;
-    selectedCardIndex = null;
-    modoJuego = 'singleplayer';
-    miSeat = 0;
-    miRol = 'creador';
-    document.getElementById('start-screen').style.display = 'flex';
-    actualizarVisibilidadSalir(false);
-    document.getElementById('room-code-tag').style.display = 'none';
-    document.querySelectorAll('.modal-overlay').forEach(m => m.style.display = 'none');
+  if (modoJuego === 'multiplayer') FM()?.desconectar();
+  if (CM()) { CM().habilitarChat(false); CM().limpiarMensajes(); }
+  stopNext(); botBusy = engine.partidoIniciado = false; selIdx = null;
+  modoJuego = 'singleplayer'; miSeat = 0; miRol = 'creador';
+  showEl($('start-screen'), 'flex'); setSalir(false); showEl($('room-code-tag'), 'none');
+  doc.querySelectorAll('.modal-overlay').forEach(m => { m.style.display = 'none'; });
 }
 
-// -------------------------------------------------------------
-// CONTROLADOR DE TURNO DEL BOT
-// -------------------------------------------------------------
-async function verificarTurnoBot() {
-    if (modoJuego === 'multiplayer' && miRol !== 'creador') return;
-    if (!engine || !engine.partidoIniciado || engine.fase === 'fin_ronda' || engine.partidoFinalizado) return;
+async function botTurn() {
+  if (isGuest() || !engine?.partidoIniciado || engine.fase === 'fin_ronda' || engine.partidoFinalizado) return;
+  const E = engine, seat = E.turnoSeat, p = E.players[seat], tok = E.partidaToken;
+  if (!p?.isBot || p.eliminado || botBusy) return;
+  const ok = () => engine?.partidoIniciado && engine.partidaToken === tok && !isGuest();
+  botBusy = true; renderJuego();
 
-    const currentSeat = engine.turnoSeat;
-    const currentPlayer = engine.players[currentSeat];
-    const sessionToken = engine.partidaToken;
+  await new Promise(r => setTimeout(r, 1000 + Math.random() * 400));
+  if (!ok()) { botBusy = false; return; }
+  if (E.fase === 'robar' && E.turnoSeat === seat) {
+    if (bot.decidirRobo(E, seat) === 'pozo' ? E.robarPozo(seat) : E.robarMazo(seat)) playSnd('card-draw');
+    if (E.fase === 'fin_ronda') { botBusy = false; syncMP(); renderJuego(); return showEndModal(); }
+    syncMP(); renderJuego();
+  }
 
-    if (!currentPlayer || !currentPlayer.isBot || currentPlayer.eliminado) return;
-    if (isBotThinking) return;
-
-    isBotThinking = true;
-    renderJuego();
-
-    // Tiempo de pensamiento natural (1s - 1.5s)
-    await new Promise(r => setTimeout(r, 1000 + Math.random() * 400));
-    if (!engine || !engine.partidoIniciado || engine.partidaToken !== sessionToken || (modoJuego === 'multiplayer' && miRol !== 'creador')) {
-        isBotThinking = false;
-        return;
+  await new Promise(r => setTimeout(r, 900 + Math.random() * 350));
+  if (!ok()) { botBusy = false; return; }
+  if (E.fase === 'descartar' && E.turnoSeat === seat) {
+    const j = bot.decidirJugadaDescarte(E, seat);
+    if (j) {
+      if (j.cortar && E.puedeCortar(seat, j.cardIndex)) { botBusy = false; return iniciarFaseAcomodoUI(seat, j.cardIndex); }
+      let d = E.descartarCarta(seat, j.cardIndex);
+      for (let k = 0; !d && k < (p.hand?.length || 0); k++) d = E.descartarCarta(seat, k);
+      if (d) { playSnd('card-discard'); syncMP(); }
     }
-
-    // 1. Paso 1: Robar (Mazo o Pozo)
-    if (engine.fase === 'robar' && engine.turnoSeat === currentSeat) {
-        const decisionRobo = bot.decidirRobo(engine, currentSeat);
-        if (decisionRobo === 'pozo') {
-            engine.robarPozo(currentSeat);
-            playSound('card-draw');
-        } else {
-            const robada = engine.robarMazo(currentSeat);
-            if (robada) playSound('card-draw');
-        }
-
-        // Si el robo causó el agotamiento definitivo del mazo
-        if (engine.fase === 'fin_ronda') {
-            isBotThinking = false;
-            if (modoJuego === 'multiplayer') window.FirebaseManager.sincronizarEstado(engine);
-            renderJuego();
-            mostrarModalFinRonda();
-            return;
-        }
-
-        if (modoJuego === 'multiplayer') window.FirebaseManager.sincronizarEstado(engine);
-        renderJuego();
-    }
-
-    // Tiempo de decisión para el descarte
-    await new Promise(r => setTimeout(r, 900 + Math.random() * 350));
-    if (!engine || !engine.partidoIniciado || engine.partidaToken !== sessionToken || (modoJuego === 'multiplayer' && miRol !== 'creador')) {
-        isBotThinking = false;
-        return;
-    }
-
-    // 2. Paso 2: Descartar o Cortar
-    if (engine.fase === 'descartar' && engine.turnoSeat === currentSeat) {
-        const jugada = bot.decidirJugadaDescarte(engine, currentSeat);
-        if (jugada) {
-            if (jugada.cortar && engine.puedeCortar(currentSeat, jugada.cardIndex)) {
-                // El bot CORTA la ronda
-                isBotThinking = false;
-                iniciarFaseAcomodoUI(currentSeat, jugada.cardIndex);
-                return;
-            }
-            // Descarte normal
-            let discardRes = engine.descartarCarta(currentSeat, jugada.cardIndex);
-            if (!discardRes && currentPlayer.hand) {
-                // Fallback de resiliencia: descartar cualquier carta permitida de la mano
-                for (let k = 0; k < currentPlayer.hand.length; k++) {
-                    discardRes = engine.descartarCarta(currentSeat, k);
-                    if (discardRes) break;
-                }
-            }
-            if (discardRes) {
-                playSound('card-discard');
-                if (modoJuego === 'multiplayer') window.FirebaseManager.sincronizarEstado(engine);
-            }
-        }
-    }
-
-    isBotThinking = false;
-    renderJuego();
-
-    // Si el siguiente turno también es de un bot
-    setTimeout(() => {
-        if (engine && engine.partidaToken === sessionToken) {
-            verificarTurnoBot();
-        }
-    }, 400);
+  }
+  botBusy = false; renderJuego();
+  setTimeout(() => { if (engine?.partidaToken === tok) botTurn(); }, 400);
 }
 
-// -------------------------------------------------------------
-// ADAPTACIÓN Y ESCALADO DINÁMICO POR RESOLUCIÓN
-// -------------------------------------------------------------
-function ajustarEscalaResponsiva() {
-    if (typeof window === 'undefined') return;
-    const w = window.innerWidth || document.documentElement.clientWidth || 1024;
-    const h = window.innerHeight || document.documentElement.clientHeight || 768;
-    const root = document.documentElement;
+const TIERS = [
+  [1400, 780, 142, 210, -22, 225, 120, 178, 40, 58, -18, '1rem', '11px 20px', '1rem'],
+  [1050, 680, 128, 190, -18, 205, 110, 162, 35, 51, -15, '0.95rem', '10px 18px', '0.95rem'],
+  [800, 600, 114, 168, -16, 180, 98, 145, 30, 44, -13, '0.92rem', '9px 15px', '0.9rem']
+];
+const VARS = ['--card-w', '--card-h', '--card-overlap', '--hand-container-h', '--pile-w', '--pile-h', '--opp-card-w', '--opp-card-h', '--opp-card-overlap', '--banner-font-size', '--toolbar-btn-pad', '--btn-font-size'];
 
-    let cardW, cardH, cardOverlap, handH;
-    let pileW, pileH;
-    let oppCardW, oppCardH, oppCardOverlap;
-    let bannerFontSize, toolbarBtnPad, btnFontSize;
-
-    if (w >= 1400 && h >= 780) {
-        // Pantallas Grandes y Desktop Full HD (1080p, 1440p, 4K)
-        cardW = 142;
-        cardH = 210;
-        cardOverlap = -22;
-        handH = 225;
-        pileW = 120;
-        pileH = 178;
-        oppCardW = 40;
-        oppCardH = 58;
-        oppCardOverlap = -18;
-        bannerFontSize = '1rem';
-        toolbarBtnPad = '11px 20px';
-        btnFontSize = '1rem';
-    } else if (w >= 1050 && h >= 680) {
-        // Laptops de 1366x768 / Escritorios medianos
-        cardW = 128;
-        cardH = 190;
-        cardOverlap = -18;
-        handH = 205;
-        pileW = 110;
-        pileH = 162;
-        oppCardW = 35;
-        oppCardH = 51;
-        oppCardOverlap = -15;
-        bannerFontSize = '0.95rem';
-        toolbarBtnPad = '10px 18px';
-        btnFontSize = '0.95rem';
-    } else if (w >= 800 && h >= 600) {
-        // Tablets y laptops compactas
-        cardW = 114;
-        cardH = 168;
-        cardOverlap = -16;
-        handH = 180;
-        pileW = 98;
-        pileH = 145;
-        oppCardW = 30;
-        oppCardH = 44;
-        oppCardOverlap = -13;
-        bannerFontSize = '0.92rem';
-        toolbarBtnPad = '9px 15px';
-        btnFontSize = '0.9rem';
-    } else if (h < 600 && w >= 600) {
-        // Modo horizontal en pantallas de baja altura (Landscape móvil / Notebook baja)
-        cardH = Math.max(96, Math.min(145, Math.round(h * 0.22)));
-        cardW = Math.round(cardH / 1.48);
-        cardOverlap = -12;
-        handH = cardH + 12;
-        pileH = Math.max(82, Math.min(125, Math.round(h * 0.19)));
-        pileW = Math.round(pileH / 1.48);
-        oppCardH = Math.max(28, Math.min(38, Math.round(h * 0.058)));
-        oppCardW = Math.round(oppCardH / 1.48);
-        oppCardOverlap = -10;
-        bannerFontSize = '0.82rem';
-        toolbarBtnPad = '6px 12px';
-        btnFontSize = '0.82rem';
+function scaleUI() {
+  if (typeof win === 'undefined') return;
+  const w = win.innerWidth || doc.documentElement.clientWidth || 1024, h = win.innerHeight || doc.documentElement.clientHeight || 768;
+  if (w === lastW && h === lastH) return;
+  lastW = w; lastH = h;
+  let v = TIERS.find(x => w >= x[0] && h >= x[1])?.slice(2);
+  if (!v) {
+    if (h < 600 && w >= 600) {
+      const cH = clamp(h * 0.22, 96, 145), pH = clamp(h * 0.19, 82, 125), oH = clamp(h * 0.058, 28, 38);
+      v = [Math.round(cH / 1.48), cH, -12, cH + 12, Math.round(pH / 1.48), pH, Math.round(oH / 1.48), oH, -10, '0.82rem', '6px 12px', '0.82rem'];
     } else if (w <= 600) {
-        // Móviles en vertical: tamaño legible optimizado
-        cardW = Math.max(74, Math.min(88, Math.round(w * 0.19)));
-        cardH = Math.round(cardW * 1.48);
-        cardOverlap = -14;
-        handH = cardH + 14;
-        pileW = Math.max(68, Math.min(84, Math.round(w * 0.175)));
-        pileH = Math.round(pileW * 1.48);
-        oppCardW = 26;
-        oppCardH = 38;
-        oppCardOverlap = -11;
-        bannerFontSize = '0.85rem';
-        toolbarBtnPad = '8px 12px';
-        btnFontSize = '0.84rem';
+      const cW = clamp(w * 0.19, 74, 88), pW = clamp(w * 0.175, 68, 84);
+      v = [cW, Math.round(cW * 1.48), -14, Math.round(cW * 1.48) + 14, pW, Math.round(pW * 1.48), 26, 38, -11, '0.85rem', '8px 12px', '0.84rem'];
     } else if (w <= 768) {
-        // Móviles anchos o tablets compactas
-        cardW = Math.max(88, Math.min(104, Math.round(w * 0.16)));
-        cardH = Math.round(cardW * 1.48);
-        cardOverlap = -16;
-        handH = cardH + 16;
-        pileW = 86;
-        pileH = 128;
-        oppCardW = 28;
-        oppCardH = 40;
-        oppCardOverlap = -12;
-        bannerFontSize = '0.88rem';
-        toolbarBtnPad = '8px 14px';
-        btnFontSize = '0.86rem';
-    } else {
-        // Formatos intermedios (768px a 800px)
-        cardW = 104;
-        cardH = 154;
-        cardOverlap = -14;
-        handH = 165;
-        pileW = 90;
-        pileH = 133;
-        oppCardW = 28;
-        oppCardH = 41;
-        oppCardOverlap = -12;
-        bannerFontSize = '0.9rem';
-        toolbarBtnPad = '8px 14px';
-        btnFontSize = '0.88rem';
-    }
-
-    // Aprovechar todo el ancho del celular para calcular el abanico de 8 cartas sin desbordar
-    const maxAnchoMano = (w <= 768) ? Math.max(310, w - 8) : (w - 24);
-    const anchoEstimado = cardW + 7 * (cardW + cardOverlap);
-    if (w <= 768 || anchoEstimado > maxAnchoMano) {
-        const overlapCalculado = Math.floor((maxAnchoMano - 8 * cardW) / 7);
-        cardOverlap = Math.min(-6, overlapCalculado);
-    }
-
-    root.style.setProperty('--card-w', `${cardW}px`);
-    root.style.setProperty('--card-h', `${cardH}px`);
-    root.style.setProperty('--card-overlap', `${cardOverlap}px`);
-    root.style.setProperty('--hand-container-h', `${handH}px`);
-    root.style.setProperty('--pile-w', `${pileW}px`);
-    root.style.setProperty('--pile-h', `${pileH}px`);
-    root.style.setProperty('--opp-card-w', `${oppCardW}px`);
-    root.style.setProperty('--opp-card-h', `${oppCardH}px`);
-    root.style.setProperty('--opp-card-overlap', `${oppCardOverlap}px`);
-    root.style.setProperty('--banner-font-size', bannerFontSize);
-    root.style.setProperty('--toolbar-btn-pad', toolbarBtnPad);
-    root.style.setProperty('--btn-font-size', btnFontSize);
+      const cW = clamp(w * 0.16, 88, 104);
+      v = [cW, Math.round(cW * 1.48), -16, Math.round(cW * 1.48) + 16, 86, 128, 28, 40, -12, '0.88rem', '8px 14px', '0.86rem'];
+    } else v = [104, 154, -14, 165, 90, 133, 28, 41, -12, '0.9rem', '8px 14px', '0.88rem'];
+  }
+  const maxW = w <= 768 ? Math.max(310, w - 8) : (w - 24);
+  if (w <= 768 || v[0] + 7 * (v[0] + v[2]) > maxW) v[2] = Math.min(-6, Math.floor((maxW - 8 * v[0]) / 7));
+  cCardW = v[0]; cCardOv = v[2];
+  const st = doc.documentElement.style;
+  VARS.forEach((k, i) => st.setProperty(k, i < 9 ? `${v[i]}px` : v[i]));
 }
 
-// -------------------------------------------------------------
-// RENDERIZADO VISUAL DEL JUEGO
-// -------------------------------------------------------------
+function meldBox(title, cards, chk = false) {
+  const b = mk('div', 'meld-group-box'), r = mk('div', 'meld-cards-row');
+  cards.forEach(c => {
+    const ac = chk && engine.cartasAcomodadas?.some(a => a.carta?.id === c.id), m = mk('div', `meld-card-mini${ac ? ' card-acomodada' : ''}`);
+    m.style.backgroundImage = `url("${cUrl(c)}")`;
+    m.title = `${c.valor} de ${c.palo}${ac ? ' (Colocada)' : ''}`;
+    r.appendChild(m);
+  });
+  b.append(mk('div', 'meld-group-title', title), r);
+  return b;
+}
+
 function renderJuego() {
-    ajustarEscalaResponsiva();
-    if (!engine || !engine.partidoIniciado) return;
+  scaleUI();
+  const E = engine; if (!E?.partidoIniciado) return;
+  const f = E.fase;
+  if (f === 'fin_ronda' && $('modal-fin-ronda')?.style.display !== 'flex') showEndModal();
+  if (f !== 'fin_ronda' || E.partidoFinalizado) stopNext();
 
-    // Si la ronda terminó (por corte o mazo agotado), asegurar que se visualicen los resultados
-    if (engine.fase === 'fin_ronda') {
-        const modal = document.getElementById('modal-fin-ronda');
-        if (modal && modal.style.display !== 'flex') {
-            mostrarModalFinRonda();
-        }
+  const myP = E.players[miSeat], myTurn = E.turnoSeat === miSeat && myP && !myP.eliminado;
+  const isAc = (f === 'acomodo' || f === 'fin_ronda') && E.corteInfo, rev = f === 'acomodo' || f === 'fin_ronda';
+
+  const opp = $('opponents-area');
+  if (opp) {
+    opp.innerHTML = E.players.filter(p => p.seat !== miSeat).map(p => {
+      let mini = '';
+      for (let i = 0; i < p.hand.length; i++) {
+        const tf = fanTf(i, p.hand.length, 5, 1.5), c = p.hand[i];
+        mini += (rev && c) ? `<div class="mini-card-front" style="background-image:url('${cUrl(c)}');transform:${tf};"></div>` : `<div class="mini-card-back" style="transform:${tf};"></div>`;
+      }
+      return `<div class="opponent-badge${E.turnoSeat === p.seat ? ' active-turn' : ''}"><div class="opponent-name">${esc(oppName(p))}${p.eliminado ? ' 💀' : ''}</div><div class="opponent-score">${p.puntosAcumulados} pts</div><div class="opponent-cards-mini">${mini}</div></div>`;
+    }).join('');
+  }
+
+  setVis($('center-table'), !isAc, 'flex');
+  const dCnt = E.deck?.length || 0, drawMe = myTurn && f === 'robar';
+  actualizarVolumenMazo(dCnt, drawMe);
+  $('deck-pile-element')?.classList.toggle('highlight-draw', drawMe && dCnt > 0);
+  const disc = $('discard-pile-element');
+  if (disc) {
+    const top = E.discardPile.length ? E.discardPile[E.discardPile.length - 1] : null;
+    Object.assign(disc.style, { backgroundImage: top ? `url("${cUrl(top)}")` : 'none', opacity: top ? '1' : '0.25', border: top ? '2px solid #fff6' : '2px dashed #fff5' });
+    disc.classList.toggle('highlight-draw', Boolean(drawMe && top));
+  }
+
+  const tArea = $('table-melds-area');
+  if (tArea) {
+    setVis(tArea, isAc, 'flex');
+    if (isAc) {
+      const c = E.corteInfo, suf = c.cortadorSeat === miSeat ? 'Tuyo' : `de ${cutLbl(c)}`, cont = $('table-melds-container');
+      setTxt('table-melds-title', c.esCongaLimpia ? `🏆 ¡CONGA LIMPIA ${suf}!` : (c.esCongaConComodin ? `🔥 ¡CONGA ${suf}!` : (c.esCorteCero ? `⭐ ¡Corte 0 ${suf}!` : `✂️ Corte ${suf} (${c.puntosSueltos}p)`)));
+      setTxt('table-melds-pts', c.esCongaLimpia ? 'GANADO' : (c.esCongaConComodin ? '-25 Pts' : (c.esCorteCero ? '-10 Pts' : (c.permiteAcomodo ? (f === 'acomodo' ? (c.cortadorSeat === miSeat ? 'Esperando...' : '👉 ¡Coloca!') : 'Fin') : '')))); // Fix CE-9
+      if (cont) {
+        cont.innerHTML = '';
+        (c.melds || []).forEach((m, i) => cont.appendChild(meldBox(`Juego #${i + 1}`, m, true)));
+        if (c.unmelded?.length) cont.appendChild(meldBox(`Sueltas (${c.puntosSueltos}p)`, c.unmelded));
+        if (c.cartaDescarte) cont.appendChild(meldBox('Corte', [c.cartaDescarte]));
+      }
     }
+  }
 
-    const myPlayer = engine.players[miSeat];
+  const myAn = myP ? E.detectarMejoresMelds(myP.hand) : null, lim = E.config.limiteCorte || 5;
+  const forb = (E.origenRobo === 'pozo' && E.cartaRobada) ? E.cartaRobada.id : null;
+  const dOpts = (myP && myTurn && f === 'descartar' && myP.hand.length) ? E.evaluarDescartes(myP.hand, forb) : null;
+  const canCutAny = dOpts ? dOpts.some(o => o.pts <= lim || o.esConga) : false;
+  const hasSel = selIdx !== null && myP && selIdx >= 0 && selIdx < myP.hand.length;
+  const selOpt = (dOpts && hasSel) ? dOpts.find(o => o.idx === selIdx) : null;
 
-    // GUARD: El botón de siguiente mano NUNCA debe mostrarse durante una mano activa ni tras terminar el partido
-    if (engine.fase !== 'fin_ronda' || engine.partidoFinalizado) {
-        ocultarBotonSiguienteMano();
+  const tText = $('turn-text'), tIcon = $('turn-icon'), banner = $('turn-status-banner');
+  if (tText && banner) {
+    const inter = f === 'acomodo' && E.corteInfo, bc = banner.classList;
+    bc.toggle('banner-interactive', Boolean(inter));
+    if (inter) {
+      const c = E.corteInfo, pill = '<span class="banner-action-pill">📊 Resultados ➔</span>';
+      if (c.cortadorSeat === miSeat) { bc.add('my-turn'); tIcon.innerText = '✂️'; tText.innerHTML = `Cortaste. ${pill}`; }
+      else if (c.permiteAcomodo) {
+        bc.add('my-turn'); tIcon.innerText = '🃏';
+        const col = myP?.hand.some(x => E.puedeColocarCarta(miSeat, x.id));
+        tText.innerHTML = (col ? '¡Coloca cartas! ' : `${esc(cutLbl(c))} cortó (${c.puntosSueltos}p). `) + pill;
+      } else { bc.remove('my-turn'); tIcon.innerText = '⭐'; tText.innerHTML = `${esc(cutLbl(c))} cortó con 0 o Conga. ${pill}`; }
+    } else if (myTurn) {
+      bc.add('my-turn'); tIcon.innerText = '⭐';
+      tText.innerText = f === 'robar' ? (E.discardPile.length ? 'Robá del mazo o pozo' : 'Robá del mazo')
+        : (!E.discardPile.length ? 'Sos mano (8): descartar para salir' : (canCutAny ? 'Elegí carta para descartar o cortar' : 'Elegí carta para descartar'));
+    } else { bc.remove('my-turn'); tIcon.innerText = '⏳'; tText.innerText = `Turno de ${oppName(E.players[E.turnoSeat])}...`; }
+  }
+
+  const fan = $('player-hand-fan');
+  if (fan && myP && myAn) {
+    fan.innerHTML = '';
+    const melded = new Set(); myAn.melds.forEach(m => m.forEach(c => melded.add(c.id)));
+    const tot = myP.hand.length, mob = isMob(), vw = win.innerWidth || 360;
+    let ov = cCardOv;
+    if (tot > 1) {
+      if (mob) ov = Math.round(Math.min(cCardW - 10, (Math.max(310, vw - 8) - cCardW) / (tot - 1)) - cCardW);
+      else if (cCardW + (tot - 1) * (cCardW + ov) > Math.min(vw - 30, 960)) ov = Math.min(-10, Math.round((Math.min(vw - 30, 960) - cCardW) / (tot - 1) - cCardW));
     }
+    fan.style.setProperty('--card-overlap', `${ov}px`);
 
-    // 1. Rivales (Superior)
-    const oppArea = document.getElementById('opponents-area');
-    if (oppArea) {
-        oppArea.innerHTML = '';
-        engine.players.forEach(p => {
-            if (p.seat !== miSeat) {
-                const badge = document.createElement('div');
-                badge.className = `opponent-badge ${engine.turnoSeat === p.seat ? 'active-turn' : ''}`;
-                
-                let miniCardsHTML = '';
-                const cardCount = p.hand.length;
-                const revealCards = (engine.fase === 'acomodo' || engine.fase === 'fin_ronda');
+    const aS = mob ? 2.2 : 4, yS = mob ? 1.5 : 3, frag = doc.createDocumentFragment();
+    myP.hand.forEach((carta, idx) => {
+      const el = mk('div', 'hand-card' + (selIdx === idx ? ' selected-card' : ''));
+      el.style.backgroundImage = `url("${cUrl(carta)}")`;
+      el.dataset.index = idx; el.style.transform = fanTf(idx, tot, aS, yS); el.style.marginLeft = idx > 0 ? `${ov}px` : '0px';
+      if (E.config.mostrarPuntosCartas && f !== 'acomodo') {
+        const lig = melded.has(carta.id);
+        el.appendChild(mk('div', `card-meld-badge ${lig ? 'badge-ligada' : 'badge-suelta'}`, lig ? 'LIGADA' : `${carta.getPuntosSueltos?.() ?? 0}p`));
+      }
+      if (f === 'acomodo' && E.corteInfo?.permiteAcomodo && miSeat !== E.corteInfo.cortadorSeat && E.puedeColocarCarta(miSeat, carta.id)) {
+        el.classList.add('card-placeable'); el.appendChild(mk('div', 'badge-colocar', '➕ COLOCAR'));
+        el.addEventListener('click', e => { e.stopPropagation(); sendOrLocal('colocar_carta', { cartaId: carta.id }, () => { if (E.colocarCarta(miSeat, carta.id)) playSnd('card-deal'); }); });
+      } else if (f !== 'acomodo') habilitarArrastreReorden(el, idx, myP.hand, fan);
+      frag.appendChild(el);
+    });
+    fan.appendChild(frag);
 
-                for (let i = 0; i < cardCount; i++) {
-                    const angle = (i - (cardCount - 1) / 2) * 5;
-                    const yOffset = Math.abs(i - (cardCount - 1) / 2) * 1.5;
-                    if (revealCards && p.hand[i]) {
-                        const c = p.hand[i];
-                        const assetUrl = (typeof c.getAssetUrl === 'function') ? c.getAssetUrl() : new Carta(c.valor, c.palo, c.esComodin, c.id).getAssetUrl();
-                        miniCardsHTML += `<div class="mini-card-front" style="background-image: url('${assetUrl}'); transform: rotate(${angle}deg) translateY(${yOffset}px);" title="${c.valor} de ${c.palo}"></div>`;
-                    } else {
-                        miniCardsHTML += `<div class="mini-card-back" style="transform: rotate(${angle}deg) translateY(${yOffset}px);"></div>`;
-                    }
-                }
-
-                // Determinación limpia del nombre del rival (evita mostrar "TÚ" en la caja del oponente)
-                let opponentDisplayName = p.name;
-                if (!opponentDisplayName || opponentDisplayName.trim() === '' || opponentDisplayName.trim().toUpperCase() === 'TÚ') {
-                    opponentDisplayName = (modoJuego === 'multiplayer') ? 'Rival' : `Bot ${p.seat === 1 ? 'Tatú' : (p.seat === 2 ? 'Gaucho' : 'Pampero')}`;
-                }
-
-                badge.innerHTML = `
-                    <div class="opponent-name">${opponentDisplayName} ${p.eliminado ? '💀 (Eliminado)' : ''}</div>
-                    <div class="opponent-score">${p.puntosAcumulados} pts</div>
-                    <div class="opponent-cards-mini">${miniCardsHTML}</div>
-                `;
-                oppArea.appendChild(badge);
-            }
-        });
+    const dwEl = $('deadwood-pts'), dwB = $('deadwood-badge');
+    if (dwEl && dwB) {
+      const showSel = tot === 8 && myTurn && f === 'descartar' && selOpt, pts = showSel ? selOpt.pts : myAn.puntosSueltos;
+      dwEl.innerText = showSel ? `${pts} pts (al descartar)` : `${pts} pts`;
+      dwB.classList.toggle('can-cut-text', showSel ? (selOpt.pts <= lim || selOpt.esConga) : (tot === 8 && myTurn && canCutAny));
     }
+  }
 
-    // 2. Centro de la mesa: Mazo de Robo y Pozo
-    const centerTableEl = document.getElementById('center-table');
-    const isAcomodoOrFin = (engine.fase === 'acomodo' || engine.fase === 'fin_ronda') && engine.corteInfo;
-    if (centerTableEl) {
-        centerTableEl.style.display = isAcomodoOrFin ? 'none' : 'flex';
+  const bM = $('btn-robar-mazo'), bP = $('btn-robar-pozo'), bD = $('btn-descartar'), bC = $('btn-cortar'), bA = $('btn-auto-ordenar'), bAc = $('btn-acomodar-todas'), bCf = $('btn-confirmar-corte');
+  const isRob = f === 'robar', isDesc = f === 'descartar', isAcF = f === 'acomodo';
+  setVis(bM, isRob); setVis(bP, isRob); setVis(bA, !isAcF);
+  setVis(bD, isDesc); setVis(bC, isDesc); setVis(bCf, isAcF);
+  if (isAcF) {
+    const c = E.corteInfo, riv = c && c.cortadorSeat !== miSeat, col = riv && c.permiteAcomodo && myP?.hand.some(x => E.puedeColocarCarta(miSeat, x.id));
+    if (bAc) { setVis(bAc, riv && c.permiteAcomodo); bAc.disabled = !col; bAc.innerText = col ? '🃏 Colocar Cartas' : '✅ Colocadas'; }
+    if (bCf) bCf.innerText = '📊 Ver Resultados';
+  } else {
+    showEl(bAc, 'none');
+    if (bM) bM.disabled = !myTurn;
+    if (bP) bP.disabled = !(myTurn && E.discardPile.length);
+    if (bD) { const ok = myTurn && hasSel; bD.disabled = !ok; bD.classList.toggle('can-discard', Boolean(ok)); }
+    if (bC) {
+      const ok = Boolean(myTurn && selOpt && (selOpt.pts <= lim || selOpt.esConga));
+      bC.disabled = !ok; bC.classList.toggle('can-cut', ok);
+      bC.innerText = ok ? (selOpt.esConga ? (selOpt.esCongaLimpia ? '👑 ¡CONGA LIMPIA!' : '🎉 ¡CONGA!') : (selOpt.esCorteCero ? '✂️ Cortar (0 pts)' : `✂️ Cortar (${selOpt.pts} pts)`))
+        : ((myTurn && !hasSel && canCutAny) ? '✂️ Cortar (Elige carta)' : '✂️ Cortar');
     }
-
-    const deckEl = document.getElementById('deck-pile-element');
-    const deckCount = engine.deck ? engine.deck.length : 0;
-    const isMyTurnToDraw = (engine.turnoSeat === miSeat && engine.fase === 'robar');
-    actualizarVolumenMazo(deckCount, isMyTurnToDraw);
-
-    if (deckEl) {
-        if (isMyTurnToDraw && deckCount > 0) deckEl.classList.add('highlight-draw');
-        else deckEl.classList.remove('highlight-draw');
-    }
-
-    const discardEl = document.getElementById('discard-pile-element');
-    if (discardEl) {
-        const topDiscard = engine.discardPile.length > 0 ? engine.discardPile[engine.discardPile.length - 1] : null;
-        if (topDiscard) {
-            discardEl.style.backgroundImage = `url("${topDiscard.getAssetUrl ? topDiscard.getAssetUrl() : ''}")`;
-            discardEl.style.opacity = '1';
-            discardEl.style.border = '2px solid rgba(255, 255, 255, 0.4)';
-        } else {
-            discardEl.style.backgroundImage = 'none';
-            discardEl.style.opacity = '0.25';
-            discardEl.style.border = '2px dashed rgba(255, 255, 255, 0.35)';
-        }
-
-        if (isMyTurnToDraw && topDiscard) discardEl.classList.add('highlight-draw');
-        else discardEl.classList.remove('highlight-draw');
-    }
-
-    // 2.5 Mesa de Cartas Bajadas (Corte y Acomodo)
-    const tableMeldsArea = document.getElementById('table-melds-area');
-    if (tableMeldsArea) {
-        if ((engine.fase === 'acomodo' || engine.fase === 'fin_ronda') && engine.corteInfo) {
-            tableMeldsArea.style.display = 'flex';
-            const corte = engine.corteInfo;
-            const titleEl = document.getElementById('table-melds-title');
-            const ptsEl = document.getElementById('table-melds-pts');
-            const containerEl = document.getElementById('table-melds-container');
-
-            if (titleEl) {
-                let cortadorNom = corte.cortadorNombre;
-                if (!cortadorNom || cortadorNom.trim() === '' || cortadorNom.trim().toUpperCase() === 'TÚ') {
-                    cortadorNom = (corte.cortadorSeat === miSeat) ? 'Tú' : 'el Rival';
-                }
-                const sufijo = (corte.cortadorSeat === miSeat) ? 'Tuyo' : `de ${cortadorNom}`;
-                if (corte.esCongaLimpia) {
-                    titleEl.innerText = `🏆 ¡CONGA LIMPIA ${sufijo}! (7 cartas del mismo palo)`;
-                } else if (corte.esCongaConComodin) {
-                    titleEl.innerText = `🔥 ¡CONGA ${sufijo}! (con Comodín)`;
-                } else if (corte.esCorteCero) {
-                    titleEl.innerText = `⭐ ¡Corte con 0 Puntos ${sufijo}!`;
-                } else {
-                    titleEl.innerText = `✂️ Corte ${sufijo} (con ${corte.puntosSueltos} pts)`;
-                }
-            }
-
-            if (ptsEl) {
-                if (corte.esCongaLimpia) {
-                    ptsEl.innerText = `PARTIDO GANADO`;
-                } else if (corte.esCongaConComodin || corte.esCorteCero) {
-                    ptsEl.innerText = `-10 Pts (Sin colocación)`;
-                } else if (corte.permiteAcomodo) {
-                    if (engine.fase === 'acomodo') {
-                        ptsEl.innerText = (corte.cortadorSeat === miSeat) 
-                            ? `Esperando colocación de rivales...` 
-                            : `👉 ¡Coloca tus cartas sueltas en sus ligas!`;
-                    } else {
-                        ptsEl.innerText = `Ronda finalizada`;
-                    }
-                } else {
-                    ptsEl.innerText = ``;
-                }
-            }
-
-            if (containerEl) {
-                containerEl.innerHTML = '';
-
-                // Juegos del cortador
-                const meldsAMostrar = corte.melds || [];
-                meldsAMostrar.forEach((meld, mIdx) => {
-                    const groupEl = document.createElement('div');
-                    groupEl.className = 'meld-group-box';
-
-                    const gTitle = document.createElement('div');
-                    gTitle.className = 'meld-group-title';
-                    gTitle.innerText = `Juego #${mIdx + 1} (${meld.length} cartas)`;
-                    groupEl.appendChild(gTitle);
-
-                    const rowEl = document.createElement('div');
-                    rowEl.className = 'meld-cards-row';
-
-                    meld.forEach(c => {
-                        const cardMini = document.createElement('div');
-                        const esAcomodada = engine.cartasAcomodadas && engine.cartasAcomodadas.some(a => a.carta && a.carta.id === c.id);
-                        cardMini.className = `meld-card-mini ${esAcomodada ? 'card-acomodada' : ''}`;
-                        const url = (typeof c.getAssetUrl === 'function') ? c.getAssetUrl() : new Carta(c.valor, c.palo, c.esComodin, c.id).getAssetUrl();
-                        cardMini.style.backgroundImage = `url("${url}")`;
-                        cardMini.title = `${c.valor} de ${c.palo}${esAcomodada ? ' (Colocada por rival)' : ''}`;
-                        rowEl.appendChild(cardMini);
-                    });
-
-                    groupEl.appendChild(rowEl);
-                    containerEl.appendChild(groupEl);
-                });
-
-                // Cartas sueltas del cortador
-                if (corte.unmelded && corte.unmelded.length > 0) {
-                    const groupSuelta = document.createElement('div');
-                    groupSuelta.className = 'meld-group-box';
-
-                    const gTitle = document.createElement('div');
-                    gTitle.className = 'meld-group-title';
-                    gTitle.innerText = `Sueltas (${corte.puntosSueltos}p)`;
-                    groupSuelta.appendChild(gTitle);
-
-                    const rowEl = document.createElement('div');
-                    rowEl.className = 'meld-cards-row';
-
-                    corte.unmelded.forEach(c => {
-                        const cardMini = document.createElement('div');
-                        cardMini.className = 'meld-card-mini';
-                        const url = (typeof c.getAssetUrl === 'function') ? c.getAssetUrl() : new Carta(c.valor, c.palo, c.esComodin, c.id).getAssetUrl();
-                        cardMini.style.backgroundImage = `url("${url}")`;
-                        cardMini.title = `${c.valor} de ${c.palo}`;
-                        rowEl.appendChild(cardMini);
-                    });
-
-                    groupSuelta.appendChild(rowEl);
-                    containerEl.appendChild(groupSuelta);
-                }
-
-                // Carta con la que cortó (descarte)
-                if (corte.cartaDescarte) {
-                    const c = corte.cartaDescarte;
-                    const groupDesc = document.createElement('div');
-                    groupDesc.className = 'meld-group-box';
-
-                    const gTitle = document.createElement('div');
-                    gTitle.className = 'meld-group-title';
-                    gTitle.innerText = `Carta de Corte`;
-                    groupDesc.appendChild(gTitle);
-
-                    const rowEl = document.createElement('div');
-                    rowEl.className = 'meld-cards-row';
-
-                    const cardMini = document.createElement('div');
-                    cardMini.className = 'meld-card-mini';
-                    const url = (typeof c.getAssetUrl === 'function') ? c.getAssetUrl() : new Carta(c.valor, c.palo, c.esComodin, c.id).getAssetUrl();
-                    cardMini.style.backgroundImage = `url("${url}")`;
-                    cardMini.title = `Descarte: ${c.valor} de ${c.palo}`;
-                    rowEl.appendChild(cardMini);
-
-                    groupDesc.appendChild(rowEl);
-                    containerEl.appendChild(groupDesc);
-                }
-            }
-        } else {
-            tableMeldsArea.style.display = 'none';
-        }
-    }
-
-    // 3. Banner de Estado y Turno
-    const turnText = document.getElementById('turn-text');
-    const turnIcon = document.getElementById('turn-icon');
-    const banner = document.getElementById('turn-status-banner');
-    
-    if (turnText && banner) {
-        if (engine.fase === 'acomodo') {
-            banner.classList.add('banner-interactive');
-            banner.title = "Haz clic aquí para ver los resultados de la ronda";
-            const corte = engine.corteInfo;
-            if (corte) {
-                let cortadorNom = corte.cortadorNombre;
-                if (!cortadorNom || cortadorNom.trim() === '' || cortadorNom.trim().toUpperCase() === 'TÚ') {
-                    cortadorNom = (corte.cortadorSeat === miSeat) ? 'Tú' : 'El rival';
-                }
-                if (corte.cortadorSeat === miSeat) {
-                    banner.classList.add('my-turn');
-                    turnIcon.innerText = "✂️";
-                    turnText.innerHTML = `Cortaste la ronda. <span class="banner-action-pill">📊 Ver Resultados ➔</span>`;
-                } else if (corte.permiteAcomodo) {
-                    banner.classList.add('my-turn');
-                    turnIcon.innerText = "🃏";
-                    const tieneColocables = myPlayer && myPlayer.hand.some(c => engine.puedeColocarCarta(miSeat, c.id));
-                    turnText.innerHTML = tieneColocables 
-                        ? `¡Coloca tus cartas! Toca las cartas destacadas o pulsa <span class="banner-action-pill">📊 Ver Resultados ➔</span>`
-                        : `${cortadorNom} cortó con ${corte.puntosSueltos} pts. <span class="banner-action-pill">📊 Ver Resultados ➔</span>`;
-                } else {
-                    banner.classList.remove('my-turn');
-                    turnIcon.innerText = "⭐";
-                    turnText.innerHTML = `${cortadorNom} cortó con 0 o Conga. <span class="banner-action-pill">📊 Ver Resultados ➔</span>`;
-                }
-            }
-        } else {
-            banner.classList.remove('banner-interactive');
-            banner.title = "";
-            if (engine.turnoSeat === miSeat) {
-                banner.classList.add('my-turn');
-                turnIcon.innerText = "⭐";
-                if (engine.fase === 'robar') {
-                    turnText.innerText = (engine.discardPile.length > 0)
-                        ? "Tu turno: Robá del mazo o del pozo"
-                        : "Tu turno: Robá del mazo";
-                } else if (engine.fase === 'descartar') {
-                    if (engine.discardPile.length === 0) {
-                        turnText.innerText = "Sos mano: Tienes 8 cartas. Selecciona una carta para tirar al pozo e iniciar la partida";
-                    } else {
-                        const puedeCortarAlguna = myPlayer && myPlayer.hand && myPlayer.hand.some((_, i) => engine.puedeCortar(miSeat, i));
-                        turnText.innerText = puedeCortarAlguna
-                            ? "Tu turno: Selecciona una carta para descartar o cortar"
-                            : "Tu turno: Selecciona una carta para descartar";
-                    }
-                }
-            } else {
-                banner.classList.remove('my-turn');
-                turnIcon.innerText = "⏳";
-                const activePlayer = engine.players[engine.turnoSeat];
-                let nombreTurno = 'Rival';
-                if (activePlayer && activePlayer.name) {
-                    const rawName = activePlayer.name.trim();
-                    if (rawName && rawName.toUpperCase() !== 'TÚ') {
-                        nombreTurno = rawName;
-                    }
-                }
-                turnText.innerText = `Turno de ${nombreTurno}...`;
-            }
-        }
-    }
-
-    // 4. Mano del Jugador Local (Seat miSeat)
-    const plyHandFan = document.getElementById('player-hand-fan');
-    if (plyHandFan && myPlayer) {
-        plyHandFan.innerHTML = '';
-        
-        // Calcular melds para mostrar badges
-        const analysis = engine.detectarMejoresMelds(myPlayer.hand);
-        const meldedSet = new Set();
-        analysis.melds.forEach(m => m.forEach(c => meldedSet.add(c.id)));
-
-        const totalCards = myPlayer.hand.length;
-        const isMobile = window.innerWidth <= 768;
-        const rootStyles = getComputedStyle(document.documentElement);
-        const cardWVal = parseFloat(rootStyles.getPropertyValue('--card-w')) || (isMobile ? 76 : 128);
-
-        // En celular, aprovechar todo el ancho de la pantalla para el abanico
-        let dynamicOverlap = parseFloat(rootStyles.getPropertyValue('--card-overlap')) || -20;
-        if (totalCards > 1) {
-            if (isMobile) {
-                const anchoDisponible = Math.max(310, (window.innerWidth || 360) - 8);
-                const step = Math.min(cardWVal - 10, (anchoDisponible - cardWVal) / (totalCards - 1));
-                dynamicOverlap = Math.round(step - cardWVal);
-            } else {
-                const anchoDisponible = Math.min((window.innerWidth || 1024) - 30, 960);
-                const spanEstimado = cardWVal + (totalCards - 1) * (cardWVal + dynamicOverlap);
-                if (spanEstimado > anchoDisponible) {
-                    const step = (anchoDisponible - cardWVal) / (totalCards - 1);
-                    dynamicOverlap = Math.min(-10, Math.round(step - cardWVal));
-                }
-            }
-        }
-        plyHandFan.style.setProperty('--card-overlap', `${dynamicOverlap}px`);
-
-        const angleStep = isMobile ? 2.2 : 4;
-        const yStep = isMobile ? 1.5 : 3;
-
-        myPlayer.hand.forEach((carta, idx) => {
-            const cardEl = document.createElement('div');
-            cardEl.className = 'hand-card';
-            cardEl.style.backgroundImage = `url("${carta.getAssetUrl ? carta.getAssetUrl() : ''}")`;
-            cardEl.dataset.index = idx;
-
-            // Inclinación suave en abanico
-            const angle = (idx - (totalCards - 1) / 2) * angleStep;
-            const yOffset = Math.abs(idx - (totalCards - 1) / 2) * yStep;
-            cardEl.style.transform = `rotate(${angle}deg) translateY(${yOffset}px)`;
-            if (idx > 0) {
-                cardEl.style.marginLeft = `${dynamicOverlap}px`;
-            } else {
-                cardEl.style.marginLeft = '0px';
-            }
-
-            if (selectedCardIndex === idx) {
-                cardEl.classList.add('selected-card');
-            }
-
-            // Badge de ligada o suelta en la esquina de cada carta (oculto por defecto, configurable)
-            if (engine.config.mostrarPuntosCartas && engine.fase !== 'acomodo') {
-                const badge = document.createElement('div');
-                badge.className = `card-meld-badge ${meldedSet.has(carta.id) ? 'badge-ligada' : 'badge-suelta'}`;
-                badge.innerText = meldedSet.has(carta.id) ? "LIGADA" : `${carta.getPuntosSueltos ? carta.getPuntosSueltos() : 0}p`;
-                cardEl.appendChild(badge);
-            }
-
-            // Comprobar si la carta se puede colocar durante fase de acomodo
-            const puedeColocar = (engine.fase === 'acomodo' && engine.corteInfo && engine.corteInfo.permiteAcomodo && miSeat !== engine.corteInfo.cortadorSeat && engine.puedeColocarCarta(miSeat, carta.id));
-
-            if (puedeColocar) {
-                cardEl.classList.add('card-placeable');
-                const badgeColocar = document.createElement('div');
-                badgeColocar.className = 'badge-colocar';
-                badgeColocar.innerText = "➕ COLOCAR";
-                cardEl.appendChild(badgeColocar);
-
-                cardEl.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    if (modoJuego === 'multiplayer' && miRol !== 'creador') {
-                        window.FirebaseManager.enviarAccion('colocar_carta', { cartaId: carta.id });
-                    } else {
-                        const ok = engine.colocarCarta(miSeat, carta.id);
-                        if (ok) {
-                            playSound('card-deal');
-                            if (modoJuego === 'multiplayer') window.FirebaseManager.sincronizarEstado(engine);
-                            renderJuego();
-                        }
-                    }
-                });
-            } else {
-                // Permitir arrastre y reordenamiento manual de la carta solo durante juego normal
-                if (engine.fase !== 'acomodo') {
-                    habilitarArrastreReorden(cardEl, idx, myPlayer.hand, plyHandFan);
-                }
-            }
-
-            plyHandFan.appendChild(cardEl);
-        });
-
-        // Actualizar indicador de puntos sueltos
-        const deadwoodEl = document.getElementById('deadwood-pts');
-        const deadwoodBadge = document.getElementById('deadwood-badge');
-        if (deadwoodEl && deadwoodBadge) {
-            let ptsAMostrar = analysis.puntosSueltos;
-            let esCortePosible = false;
-
-            if (myPlayer.hand.length === 8 && engine.turnoSeat === miSeat && engine.fase === 'descartar') {
-                if (selectedCardIndex !== null && selectedCardIndex >= 0 && selectedCardIndex < myPlayer.hand.length) {
-                    const manoSim = myPlayer.hand.filter((_, i) => i !== selectedCardIndex);
-                    const simAnalysis = engine.detectarMejoresMelds(manoSim);
-                    ptsAMostrar = simAnalysis.puntosSueltos;
-                    esCortePosible = engine.puedeCortar(miSeat, selectedCardIndex);
-                    deadwoodEl.innerText = `${ptsAMostrar} pts (al descartar)`;
-                } else {
-                    esCortePosible = engine.puedeCortar(miSeat);
-                    deadwoodEl.innerText = `${ptsAMostrar} pts`;
-                }
-
-                if (esCortePosible) {
-                    deadwoodBadge.classList.add('can-cut-text');
-                    deadwoodBadge.title = "¡Puedes cortar esta ronda!";
-                } else {
-                    deadwoodBadge.classList.remove('can-cut-text');
-                    deadwoodBadge.title = "";
-                }
-            } else {
-                deadwoodEl.innerText = `${ptsAMostrar} pts`;
-                deadwoodBadge.classList.remove('can-cut-text');
-                deadwoodBadge.title = "";
-            }
-        }
-    }
-
-    // 5. Botones de Acción
-    const btnRobarMazo = document.getElementById('btn-robar-mazo');
-    const btnRobarPozo = document.getElementById('btn-robar-pozo');
-    const btnDescartar = document.getElementById('btn-descartar');
-    const btnCortar = document.getElementById('btn-cortar');
-    const btnAuto = document.getElementById('btn-auto-ordenar');
-    const btnAcomodarTodas = document.getElementById('btn-acomodar-todas');
-    const btnConfirmarCorte = document.getElementById('btn-confirmar-corte');
-
-    const esMiTurno = (engine.turnoSeat === miSeat && myPlayer && !myPlayer.eliminado);
-
-    if (engine.fase === 'acomodo') {
-        if (btnRobarMazo) btnRobarMazo.style.display = 'none';
-        if (btnRobarPozo) btnRobarPozo.style.display = 'none';
-        if (btnDescartar) btnDescartar.style.display = 'none';
-        if (btnCortar) btnCortar.style.display = 'none';
-        if (btnAuto) btnAuto.style.display = 'none';
-
-        const corte = engine.corteInfo;
-        const esRival = (corte && corte.cortadorSeat !== miSeat);
-        const tieneColocables = esRival && corte.permiteAcomodo && myPlayer && myPlayer.hand.some(c => engine.puedeColocarCarta(miSeat, c.id));
-
-        if (btnAcomodarTodas) {
-            if (esRival && corte.permiteAcomodo) {
-                btnAcomodarTodas.style.display = 'inline-flex';
-                btnAcomodarTodas.disabled = !tieneColocables;
-                btnAcomodarTodas.innerText = tieneColocables ? "🃏 Colocar Mis Cartas" : "✅ Cartas Colocadas";
-            } else {
-                btnAcomodarTodas.style.display = 'none';
-            }
-        }
-
-        if (btnConfirmarCorte) {
-            btnConfirmarCorte.style.display = 'inline-flex';
-            btnConfirmarCorte.innerText = "📊 Ver Resultados";
-        }
-    } else if (engine.fase === 'robar') {
-        if (btnRobarMazo) {
-            btnRobarMazo.style.display = 'inline-flex';
-            btnRobarMazo.disabled = !esMiTurno;
-        }
-        if (btnRobarPozo) {
-            btnRobarPozo.style.display = 'inline-flex';
-            btnRobarPozo.disabled = !(esMiTurno && engine.discardPile.length > 0);
-        }
-        if (btnDescartar) btnDescartar.style.display = 'none';
-        if (btnCortar) btnCortar.style.display = 'none';
-        if (btnAuto) btnAuto.style.display = 'inline-flex';
-        if (btnAcomodarTodas) btnAcomodarTodas.style.display = 'none';
-        if (btnConfirmarCorte) btnConfirmarCorte.style.display = 'none';
-    } else {
-        // Fase 'descartar'
-        if (btnRobarMazo) btnRobarMazo.style.display = 'none';
-        if (btnRobarPozo) btnRobarPozo.style.display = 'none';
-
-        const hasCardSelected = (selectedCardIndex !== null && selectedCardIndex >= 0 && myPlayer && selectedCardIndex < myPlayer.hand.length);
-
-        if (btnDescartar) {
-            btnDescartar.style.display = 'inline-flex';
-            const canDiscard = esMiTurno && hasCardSelected;
-            btnDescartar.disabled = !canDiscard;
-            if (canDiscard) {
-                btnDescartar.classList.add('can-discard');
-                btnDescartar.title = "Descartar la carta seleccionada al pozo";
-            } else {
-                btnDescartar.classList.remove('can-discard');
-                btnDescartar.title = "Selecciona una carta o haz doble clic / doble tap para descartar";
-            }
-        }
-
-        if (btnCortar) {
-            btnCortar.style.display = 'inline-flex';
-            const canCutSelected = esMiTurno && hasCardSelected && engine.puedeCortar(miSeat, selectedCardIndex);
-            btnCortar.disabled = !canCutSelected;
-
-            if (canCutSelected) {
-                btnCortar.classList.add('can-cut');
-                btnCortar.title = "¡Cumples las condiciones para cortar la ronda!";
-                const manoSim = myPlayer.hand.filter((_, i) => i !== selectedCardIndex);
-                const simAnalysis = engine.detectarMejoresMelds(manoSim);
-                if (simAnalysis.esConga) {
-                    btnCortar.innerText = simAnalysis.esCongaLimpia ? "👑 ¡CONGA LIMPIA!" : "🎉 ¡CONGA!";
-                } else if (simAnalysis.esCorteCero) {
-                    btnCortar.innerText = "✂️ Cortar (0 pts)";
-                } else {
-                    btnCortar.innerText = `✂️ Cortar (${simAnalysis.puntosSueltos} pts)`;
-                }
-            } else {
-                btnCortar.classList.remove('can-cut');
-                if (esMiTurno && !hasCardSelected && engine.puedeCortar(miSeat)) {
-                    btnCortar.innerText = "✂️ Cortar (Elige carta)";
-                    btnCortar.title = "Tienes juego para cortar: selecciona la carta a descartar";
-                } else {
-                    btnCortar.innerText = "✂️ Cortar";
-                    btnCortar.title = "Debes tener 5 puntos sueltos o menos (o Conga) para cortar";
-                }
-            }
-        }
-
-        if (btnAuto) btnAuto.style.display = 'inline-flex';
-        if (btnAcomodarTodas) btnAcomodarTodas.style.display = 'none';
-        if (btnConfirmarCorte) btnConfirmarCorte.style.display = 'none';
-    }
+  }
 }
 
-/**
- * Actualiza el volumen tridimensional y los bordes visibles del mazo de robo.
- * Sin mostrar un número artificial, los jugadores pueden ver a simple vista cuántas cartas
- * quedan según el grosor del mazo (para pocas cartas se aprecian exactamente los bordes de cada carta).
- */
-function actualizarVolumenMazo(count, isHighlight = false) {
-    const deckEl = document.getElementById('deck-pile-element');
-    if (!deckEl) return;
-
-    if (count <= 0) {
-        // Mazo totalmente agotado
-        deckEl.style.opacity = '0.22';
-        deckEl.style.backgroundImage = 'none';
-        deckEl.style.border = '2px dashed rgba(255, 255, 255, 0.35)';
-        deckEl.style.boxShadow = 'none';
-        deckEl.style.cursor = 'default';
-        return;
-    }
-
-    deckEl.style.opacity = '1';
-    deckEl.style.backgroundImage = "url('assets/cards_tatu/carta_reverso.png')";
-    deckEl.style.border = '2px solid rgba(255, 255, 255, 0.4)';
-    deckEl.style.cursor = 'pointer';
-
-    if (count === 1) {
-        // Exactamente 1 carta: plana en la mesa, sin capas debajo
-        const baseShadow = '0 3px 8px rgba(0, 0, 0, 0.55)';
-        deckEl.style.boxShadow = isHighlight 
-            ? `0 0 20px rgba(241, 196, 15, 0.9), ${baseShadow}`
-            : baseShadow;
-        return;
-    }
-
-    // Para 2 a 8 cartas: exactamente (count - 1) bordes de cartas debajo de la superior
-    // Para más de 8 cartas: escala progresiva hasta 14 capas para representar un mazo completo
-    const visibleEdges = (count <= 8) 
-        ? (count - 1) 
-        : Math.min(14, 7 + Math.floor((count - 8) / 3));
-
-    // Separación entre bordes: 1.9px para pocas cartas (se cuentan a simple vista), 1.2px para mazo grueso
-    const step = (count <= 5) ? 1.9 : ((count <= 10) ? 1.5 : 1.2);
-    const shadows = [];
-
-    // Brillo dorado de turno de robo si corresponde
-    if (isHighlight) {
-        shadows.push('0 0 22px rgba(241, 196, 15, 0.9)');
-    }
-
-    for (let i = 1; i <= visibleEdges; i++) {
-        const x = (i * step).toFixed(1);
-        const y = (i * step).toFixed(1);
-        const cardEdgeColor = (i % 2 === 0) ? '#e8e4db' : '#fcfaf6';
-        const separatorLine = (i % 2 === 0) ? '#281a10' : '#180e08';
-
-        shadows.push(`${x}px ${y}px 0 ${cardEdgeColor}`);
-        shadows.push(`${x}px ${(parseFloat(y) + 0.6).toFixed(1)}px 0 ${separatorLine}`);
-    }
-
-    // Sombra ambiental sobre la mesa
-    const totalX = (visibleEdges * step + 4).toFixed(1);
-    const totalY = (visibleEdges * step + 6).toFixed(1);
-    const blur = Math.min(18, 6 + visibleEdges).toFixed(1);
-    shadows.push(`${totalX}px ${totalY}px ${blur}px rgba(0, 0, 0, 0.65)`);
-
-    deckEl.style.boxShadow = shadows.join(', ');
+function actualizarVolumenMazo(cnt, hi = false) {
+  const el = $('deck-pile-element'); if (!el) return;
+  if (cnt <= 0) return Object.assign(el.style, { opacity: '0.22', backgroundImage: 'none', border: '2px dashed #fff5', boxShadow: 'none', cursor: 'default' });
+  Object.assign(el.style, { opacity: '1', backgroundImage: "url('assets/cards_tatu/carta_reverso.png')", border: '2px solid #fff6', cursor: 'pointer' });
+  if (cnt === 1) { el.style.boxShadow = hi ? '0 0 20px #f1c40fe6, 0 3px 8px #0009' : '0 3px 8px #0009'; return; }
+  const edges = cnt <= 8 ? cnt - 1 : Math.min(14, 7 + Math.floor((cnt - 8) / 3)), step = cnt <= 5 ? 1.9 : (cnt <= 10 ? 1.5 : 1.2);
+  const sh = hi ? ['0 0 22px #f1c40fe6'] : [];
+  for (let i = 1; i <= edges; i++) {
+    const x = (i * step).toFixed(1);
+    sh.push(`${x}px ${x}px 0 ${i % 2 === 0 ? '#e8e4db' : '#fcfaf6'}`, `${x}px ${(parseFloat(x) + 0.6).toFixed(1)}px 0 ${i % 2 === 0 ? '#281a10' : '#180e08'}`);
+  }
+  sh.push(`${(edges * step + 4).toFixed(1)}px ${(edges * step + 6).toFixed(1)}px ${Math.min(18, 6 + edges).toFixed(1)}px #000a`);
+  el.style.boxShadow = sh.join(', ');
 }
 window.actualizarVolumenMazo = actualizarVolumenMazo;
 
-// -------------------------------------------------------------
-// INTERACCIÓN DE JUGADOR HUMANO
-// -------------------------------------------------------------
-function seleccionarCarta(idx) {
-    if (engine.turnoSeat !== miSeat || engine.fase !== 'descartar') return;
-    if (selectedCardIndex === idx) {
-        selectedCardIndex = null;
-    } else {
-        selectedCardIndex = idx;
-    }
-    renderJuego();
-}
+const selCard = idx => { if (canDisc()) { selIdx = selIdx === idx ? null : idx; renderJuego(); } };
+const trigDiscard = idx => { tapTrack = { id: null, ts: 0 }; selIdx = idx; execDiscard(); };
 
-/**
- * Habilita el reordenamiento manual de cartas en mano por arrastre (drag-and-drop)
- * con botón izquierdo del mouse o pantalla táctil, además de permitir descarte rápido.
- */
-function habilitarArrastreReorden(cardDOM, index, hand, container) {
-    let startX = 0;
-    let startY = 0;
-    let isDragging = false;
-    let wasDragged = false;
-    let currentSlotIndex = index;
-    let activePointerId = null;
-    let siblingCards = [];
-    let slotCenters = [];
-    let shiftAmount = 60;
-    const totalCards = hand.length;
+const on = (el, ev, fn) => el?.addEventListener(ev, fn);
+function habilitarArrastreReorden(dom, idx, hand, cont) {
+  let sx = 0, sy = 0, drag = false, moved = false, slot = idx, pid = null, sibs = [], ctrs = [], shift = 60, dRect = null;
+  const tot = hand.length, dCont = () => $('discard-pile-container'), inDrop = (x, y) => dRect && x >= dRect.left - 40 && x <= dRect.right + 40 && y >= dRect.top - 40 && y <= dRect.bottom + 40;
+  const reset = () => { dom.classList.remove('is-dragging'); dom.style.transform = ''; sibs.forEach(s => { s.style.transform = s.style.transition = ''; }); };
 
-    cardDOM.addEventListener('pointerdown', (e) => {
-        // Responder únicamente a botón principal (0) en mouse o puntero táctil
-        if (e.pointerType === 'mouse' && e.button !== 0) return;
+  on(dom, 'pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    sx = e.clientX; sy = e.clientY; drag = moved = false; slot = idx; pid = e.pointerId;
+    sibs = Array.from(cont.children).filter(el => el.classList.contains('hand-card'));
+    ctrs = sibs.map(el => { const r = el.getBoundingClientRect(); return r.left + r.width / 2; });
+    if (ctrs.length > 1) shift = Math.abs(ctrs[1] - ctrs[0]) || 60;
+    dRect = dCont()?.getBoundingClientRect() || null;
+    try { dom.setPointerCapture(e.pointerId); } catch (_) {}
+  });
 
-        startX = e.clientX;
-        startY = e.clientY;
-        isDragging = false;
-        wasDragged = false;
-        currentSlotIndex = index;
-        activePointerId = e.pointerId;
-
-        siblingCards = Array.from(container.children).filter(el => el.classList.contains('hand-card'));
-        const cardRects = siblingCards.map(el => el.getBoundingClientRect());
-        slotCenters = cardRects.map(r => r.left + r.width / 2);
-        if (slotCenters.length > 1) {
-            shiftAmount = Math.abs(slotCenters[1] - slotCenters[0]) || 60;
-        }
-
-        try {
-            cardDOM.setPointerCapture(e.pointerId);
-        } catch (_) {}
-    });
-
-    cardDOM.addEventListener('pointermove', (e) => {
-        if (activePointerId === null || e.pointerId !== activePointerId) return;
-
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
-
-        if (!isDragging) {
-            // Umbral de 7 píxeles para distinguir click de arrastre intencional
-            if (Math.hypot(dx, dy) >= 7) {
-                isDragging = true;
-                wasDragged = true;
-                cardDOM.classList.add('is-dragging');
-                if (navigator.vibrate) navigator.vibrate(10);
-            }
-        }
-
-        if (isDragging) {
-            cardDOM.style.transform = `translate3d(${dx}px, ${dy - 14}px, 0) scale(1.12) rotate(${dx * 0.04}deg)`;
-
-            const discardEl = document.getElementById('discard-pile-container');
-            let isOverDiscard = false;
-            if (discardEl) {
-                const rect = discardEl.getBoundingClientRect();
-                isOverDiscard = (
-                    e.clientX >= rect.left - 40 &&
-                    e.clientX <= rect.right + 40 &&
-                    e.clientY >= rect.top - 40 &&
-                    e.clientY <= rect.bottom + 40
-                );
-            }
-            const isDiscardGesture = (isOverDiscard || dy < -65) && (engine.turnoSeat === miSeat && engine.fase === 'descartar');
-
-            if (discardEl) {
-                if (isDiscardGesture) {
-                    discardEl.classList.add('highlight-drop-target');
-                } else {
-                    discardEl.classList.remove('highlight-drop-target');
-                }
-            }
-
-            if (!isDiscardGesture) {
-                const currentCenterX = (slotCenters[index] || 0) + dx;
-                let nearestSlot = index;
-                let minDiff = Infinity;
-                slotCenters.forEach((centerX, sIdx) => {
-                    const diff = Math.abs(currentCenterX - centerX);
-                    if (diff < minDiff) {
-                        minDiff = diff;
-                        nearestSlot = sIdx;
-                    }
-                });
-
-                if (nearestSlot !== currentSlotIndex) {
-                    currentSlotIndex = nearestSlot;
-
-                    const isMobDrag = (window.innerWidth <= 768);
-                    const angleStepD = isMobDrag ? 2.2 : 4;
-                    const yStepD = isMobDrag ? 1.5 : 3;
-
-                    siblingCards.forEach((sibling, sIdx) => {
-                        if (sIdx === index) return;
-
-                        const baseAngle = (sIdx - (totalCards - 1) / 2) * angleStepD;
-                        const baseYOffset = Math.abs(sIdx - (totalCards - 1) / 2) * yStepD;
-                        sibling.style.transition = 'transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1)';
-
-                        if (index < currentSlotIndex) {
-                            if (sIdx > index && sIdx <= currentSlotIndex) {
-                                sibling.style.transform = `translateX(-${shiftAmount}px) rotate(${baseAngle}deg) translateY(${baseYOffset}px)`;
-                            } else {
-                                sibling.style.transform = `rotate(${baseAngle}deg) translateY(${baseYOffset}px)`;
-                            }
-                        } else if (index > currentSlotIndex) {
-                            if (sIdx >= currentSlotIndex && sIdx < index) {
-                                sibling.style.transform = `translateX(${shiftAmount}px) rotate(${baseAngle}deg) translateY(${baseYOffset}px)`;
-                            } else {
-                                sibling.style.transform = `rotate(${baseAngle}deg) translateY(${baseYOffset}px)`;
-                            }
-                        } else {
-                            sibling.style.transform = `rotate(${baseAngle}deg) translateY(${baseYOffset}px)`;
-                        }
-                    });
-                }
-            } else {
-                // Durante el gesto de descarte hacia el pozo, mantener las otras cartas de la mano sin desplazar
-                const isMobDrag = (window.innerWidth <= 768);
-                const angleStepD = isMobDrag ? 2.2 : 4;
-                const yStepD = isMobDrag ? 1.5 : 3;
-                siblingCards.forEach((sibling, sIdx) => {
-                    if (sIdx === index) return;
-                    const baseAngle = (sIdx - (totalCards - 1) / 2) * angleStepD;
-                    const baseYOffset = Math.abs(sIdx - (totalCards - 1) / 2) * yStepD;
-                    sibling.style.transform = `rotate(${baseAngle}deg) translateY(${baseYOffset}px)`;
-                });
-            }
-        }
-    });
-
-    const finalizarArrastre = (e) => {
-        if (activePointerId === null || e.pointerId !== activePointerId) return;
-
-        try {
-            cardDOM.releasePointerCapture(e.pointerId);
-        } catch (_) {}
-        activePointerId = null;
-
-        const discardEl = document.getElementById('discard-pile-container');
-        if (discardEl) discardEl.classList.remove('highlight-drop-target');
-
-        if (isDragging) {
-            const dy = e.clientY - startY;
-            cardDOM.classList.remove('is-dragging');
-            cardDOM.style.transform = '';
-
-            siblingCards.forEach(s => {
-                s.style.transform = '';
-                s.style.transition = '';
-            });
-
-            let droppedOverDiscard = false;
-            if (discardEl) {
-                const rect = discardEl.getBoundingClientRect();
-                droppedOverDiscard = (
-                    e.clientX >= rect.left - 40 &&
-                    e.clientX <= rect.right + 40 &&
-                    e.clientY >= rect.top - 40 &&
-                    e.clientY <= rect.bottom + 40
-                );
-            }
-
-            // Prioridad 1: Descarte por arrastre al pozo o hacia arriba a la mesa
-            if (engine.turnoSeat === miSeat && engine.fase === 'descartar' && (droppedOverDiscard || dy < -60)) {
-                selectedCardIndex = index;
-                ejecutarDescarteHumano();
-            } else if (currentSlotIndex !== index && currentSlotIndex >= 0 && currentSlotIndex < hand.length) {
-                // Prioridad 2: Reordenar las cartas en la mano del jugador
-                const [movedCard] = hand.splice(index, 1);
-                hand.splice(currentSlotIndex, 0, movedCard);
-
-                // Ajustar índice de la carta seleccionada si existía
-                if (selectedCardIndex === index) {
-                    selectedCardIndex = currentSlotIndex;
-                } else if (selectedCardIndex !== null) {
-                    if (index < selectedCardIndex && currentSlotIndex >= selectedCardIndex) {
-                        selectedCardIndex--;
-                    } else if (index > selectedCardIndex && currentSlotIndex <= selectedCardIndex) {
-                        selectedCardIndex++;
-                    }
-                }
-
-                playSound('card-deal');
-                renderJuego();
-            } else {
-                renderJuego();
-            }
-
-            wasDragged = true;
-            isDragging = false;
-            setTimeout(() => { wasDragged = false; }, 300);
-        }
-    };
-
-    cardDOM.addEventListener('pointerup', finalizarArrastre);
-    cardDOM.addEventListener('pointercancel', finalizarArrastre);
-
-    cardDOM.addEventListener('click', (e) => {
-        if (wasDragged) {
-            wasDragged = false;
-            e.preventDefault();
-            e.stopPropagation();
-            return;
-        }
-        e.stopPropagation();
-
-        const card = hand[index];
-        const now = Date.now();
-        const isDoubleTap = (lastCardTapTracker.cardId && card && lastCardTapTracker.cardId === card.id && (now - lastCardTapTracker.timestamp) < 380);
-
-        if (isDoubleTap && engine.turnoSeat === miSeat && engine.fase === 'descartar') {
-            lastCardTapTracker = { cardId: null, timestamp: 0 };
-            selectedCardIndex = index;
-            ejecutarDescarteHumano();
-            return;
-        }
-
-        lastCardTapTracker = { cardId: card ? card.id : null, timestamp: now };
-        seleccionarCarta(index);
-    });
-
-    // Doble clic con mouse en computadoras para descartar directo
-    cardDOM.addEventListener('dblclick', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (engine.turnoSeat === miSeat && engine.fase === 'descartar') {
-            lastCardTapTracker = { cardId: null, timestamp: 0 };
-            selectedCardIndex = index;
-            ejecutarDescarteHumano();
-        }
-    });
-}
-window.habilitarArrastreReorden = habilitarArrastreReorden;
-
-// Robar Mazo
-document.getElementById('btn-robar-mazo').addEventListener('click', () => {
-    if (engine.turnoSeat !== miSeat || engine.fase !== 'robar') return;
-    if (modoJuego === 'multiplayer' && miRol !== 'creador') {
-        window.FirebaseManager.enviarAccion('robar_mazo');
-    } else {
-        const robada = engine.robarMazo(miSeat);
-        if (engine.fase === 'fin_ronda') {
-            if (modoJuego === 'multiplayer') window.FirebaseManager.sincronizarEstado(engine);
-            renderJuego();
-            mostrarModalFinRonda();
-            return;
-        }
-        if (robada) playSound('card-draw');
-        if (modoJuego === 'multiplayer') window.FirebaseManager.sincronizarEstado(engine);
-        renderJuego();
-    }
-});
-
-// Robar Pozo
-document.getElementById('btn-robar-pozo').addEventListener('click', () => {
-    if (engine.turnoSeat !== miSeat || engine.fase !== 'robar') return;
-    if (modoJuego === 'multiplayer' && miRol !== 'creador') {
-        window.FirebaseManager.enviarAccion('robar_pozo');
-    } else {
-        engine.robarPozo(miSeat);
-        playSound('card-draw');
-        if (modoJuego === 'multiplayer') window.FirebaseManager.sincronizarEstado(engine);
-        renderJuego();
-    }
-});
-
-// Click directo en los pozos del centro
-document.getElementById('stock-pile-container').addEventListener('click', () => {
-    if (engine.turnoSeat === miSeat && engine.fase === 'robar') {
-        if (modoJuego === 'multiplayer' && miRol !== 'creador') {
-            window.FirebaseManager.enviarAccion('robar_mazo');
-        } else {
-            const robada = engine.robarMazo(miSeat);
-            if (engine.fase === 'fin_ronda') {
-                if (modoJuego === 'multiplayer') window.FirebaseManager.sincronizarEstado(engine);
-                renderJuego();
-                mostrarModalFinRonda();
-                return;
-            }
-            if (robada) playSound('card-draw');
-            if (modoJuego === 'multiplayer') window.FirebaseManager.sincronizarEstado(engine);
-            renderJuego();
-        }
-    }
-});
-
-document.getElementById('discard-pile-container').addEventListener('click', () => {
-    if (engine.turnoSeat === miSeat) {
-        if (engine.fase === 'robar') {
-            if (engine.discardPile.length === 0) return; // Pozo vacío al iniciar
-            if (modoJuego === 'multiplayer' && miRol !== 'creador') {
-                window.FirebaseManager.enviarAccion('robar_pozo');
-            } else {
-                engine.robarPozo(miSeat);
-                playSound('card-draw');
-                if (modoJuego === 'multiplayer') window.FirebaseManager.sincronizarEstado(engine);
-                renderJuego();
-            }
-        } else if (engine.fase === 'descartar' && selectedCardIndex !== null) {
-            ejecutarDescarteHumano();
-        }
-    }
-});
-
-// Descartar Carta Seleccionada
-function ejecutarDescarteHumano() {
-    if (engine.turnoSeat !== miSeat || engine.fase !== 'descartar') return;
-    if (selectedCardIndex === null || selectedCardIndex < 0 || !engine.players[miSeat] || selectedCardIndex >= engine.players[miSeat].hand.length) {
-        alert("Toca una carta de tu mano para seleccionarla o haz doble clic / doble tap sobre ella para tirarla.");
-        return;
-    }
-    const player = engine.players[miSeat];
-    const carta = player ? player.hand[selectedCardIndex] : null;
-    if (engine.origenRobo === 'pozo' && engine.cartaRobada && carta && carta.id === engine.cartaRobada.id) {
-        alert("Regla de Conga: No puedes tirar la misma carta que acabas de robar del pozo.");
-        return;
-    }
-    const idx = selectedCardIndex;
-    selectedCardIndex = null;
-    lastCardTapTracker = { cardId: null, timestamp: 0 };
-
-    if (modoJuego === 'multiplayer' && miRol !== 'creador') {
-        window.FirebaseManager.enviarAccion('descartar', { cardIndex: idx });
-    } else {
-        engine.descartarCarta(miSeat, idx);
-        playSound('card-discard');
-        if (modoJuego === 'multiplayer') window.FirebaseManager.sincronizarEstado(engine);
-        renderJuego();
-        verificarTurnoBot();
-    }
-}
-document.getElementById('btn-descartar').addEventListener('click', ejecutarDescarteHumano);
-
-// Cortar Ronda
-document.getElementById('btn-cortar').addEventListener('click', () => {
-    if (engine.turnoSeat !== miSeat || engine.fase !== 'descartar') return;
-    if (selectedCardIndex === null || selectedCardIndex < 0 || !engine.players[miSeat] || selectedCardIndex >= engine.players[miSeat].hand.length) {
-        alert("Selecciona primero la carta con la que deseas descartar para cortar.");
-        return;
-    }
-    if (!engine.puedeCortar(miSeat, selectedCardIndex)) {
-        alert("No cumples las condiciones para cortar con esta carta. Debes tener 5 puntos sueltos o menos, o Conga.");
-        return;
-    }
-    const idx = selectedCardIndex;
-    selectedCardIndex = null;
-    lastCardTapTracker = { cardId: null, timestamp: 0 };
-
-    if (modoJuego === 'multiplayer' && miRol !== 'creador') {
-        window.FirebaseManager.enviarAccion('cortar', { cardIndex: idx });
-    } else {
-        iniciarFaseAcomodoUI(miSeat, idx);
-    }
-});
-
-// Botones de Fase de Acomodo
-document.getElementById('btn-acomodar-todas').addEventListener('click', () => {
-    if (!engine || engine.fase !== 'acomodo') return;
-    if (modoJuego === 'multiplayer' && miRol !== 'creador') {
-        window.FirebaseManager.enviarAccion('acomodar_todas');
-    } else {
-        const totalPuestas = engine.acomodarTodasDelJugador(miSeat);
-        if (totalPuestas > 0) {
-            playSound('card-deal');
-        }
-        if (modoJuego === 'multiplayer') window.FirebaseManager.sincronizarEstado(engine);
-        renderJuego();
-    }
-});
-
-document.getElementById('btn-confirmar-corte').addEventListener('click', () => {
-    if (!engine || engine.fase !== 'acomodo') return;
-    if (modoJuego === 'multiplayer' && miRol !== 'creador') {
-        window.FirebaseManager.enviarAccion('confirmar_corte');
-    } else {
-        finalizarFaseAcomodoUI();
-    }
-});
-
-// Clic en el banner / leyenda de Ver Resultados para avanzar de forma directa
-document.getElementById('turn-status-banner').addEventListener('click', () => {
-    if (engine && engine.fase === 'acomodo') {
-        if (modoJuego === 'multiplayer' && miRol !== 'creador') {
-            window.FirebaseManager.enviarAccion('confirmar_corte');
-        } else {
-            finalizarFaseAcomodoUI();
-        }
-    }
-});
-
-// Botón "Ver Resultados" en la cabecera de la mesa de cartas bajadas
-const btnVerMesa = document.getElementById('btn-ver-resultados-mesa');
-if (btnVerMesa) {
-    btnVerMesa.addEventListener('click', () => {
-        if (engine && engine.fase === 'acomodo') {
-            if (modoJuego === 'multiplayer' && miRol !== 'creador') {
-                window.FirebaseManager.enviarAccion('confirmar_corte');
-            } else {
-                finalizarFaseAcomodoUI();
-            }
-        }
-    });
-}
-
-// Botón rápido en la esquina superior del modal para pasar a siguiente mano
-const btnHeaderSigMano = document.getElementById('btn-header-siguiente-mano');
-if (btnHeaderSigMano) {
-    btnHeaderSigMano.addEventListener('click', avanzarSiguienteMano);
-}
-
-// Auto-ordenar Mano
-document.getElementById('btn-auto-ordenar').addEventListener('click', () => {
-    if (!engine.players[miSeat]) return;
-    engine.players[miSeat].hand = engine.autoOrganizarMano(engine.players[miSeat].hand);
-    selectedCardIndex = null;
-    playSound('card-deal');
-    renderJuego();
-});
-
-// -------------------------------------------------------------
-// CONTROL DE CORTE Y FASE DE ACOMODO (LAYOFFS)
-// -------------------------------------------------------------
-function iniciarFaseAcomodoUI(cortadorSeat, cardIndex) {
-    if (!engine || !engine.partidoIniciado) return;
-    const corteInfo = engine.iniciarCorte(cortadorSeat, cardIndex);
-    if (!corteInfo) return;
-
-    playSound('cut');
-    selectedCardIndex = null;
-
-    // Si permite acomodo (1 a 5 pts), los bots rivales acomodan sus cartas automáticamente
-    if (corteInfo.permiteAcomodo) {
-        engine.players.forEach(p => {
-            if (p.isBot && p.seat !== cortadorSeat && !p.eliminado) {
-                engine.acomodarTodasDelJugador(p.seat);
-            }
+  on(dom, 'pointermove', e => {
+    if (pid === null || e.pointerId !== pid) return;
+    const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (!drag && Math.hypot(dx, dy) >= 7) { drag = moved = true; dom.classList.add('is-dragging'); navigator.vibrate?.(10); }
+    if (!drag) return;
+    dom.style.transform = `translate3d(${dx}px, ${dy - 14}px, 0) scale(1.12) rotate(${dx * 0.04}deg)`;
+    const drop = (inDrop(e.clientX, e.clientY) || dy < -65) && canDisc();
+    dCont()?.classList.toggle('highlight-drop-target', drop);
+    const mob = isMob(), aS = mob ? 2.2 : 4, yS = mob ? 1.5 : 3;
+    if (drop) sibs.forEach((s, i) => { if (i !== idx) s.style.transform = fanTf(i, tot, aS, yS); });
+    else {
+      let near = idx, minD = Infinity;
+      ctrs.forEach((cx, i) => { const d = Math.abs((ctrs[idx] || 0) + dx - cx); if (d < minD) { minD = d; near = i; } });
+      if (near !== slot) {
+        slot = near;
+        sibs.forEach((s, i) => {
+          if (i === idx) return;
+          const tx = (idx < slot && i > idx && i <= slot) ? -shift : ((idx > slot && i >= slot && i < idx) ? shift : 0);
+          s.style.transition = 'transform 0.18s cubic-bezier(0.2,0.9,0.3,1)'; s.style.transform = fanTf(i, tot, aS, yS, tx);
         });
+      }
     }
+  });
 
-    if (modoJuego === 'multiplayer') {
-        window.FirebaseManager.sincronizarEstado(engine);
-    }
+  const endDrag = e => {
+    if (pid === null || e.pointerId !== pid) return;
+    try { dom.releasePointerCapture(e.pointerId); } catch (_) {}
+    pid = null; dCont()?.classList.remove('highlight-drop-target');
+    if (!drag) return;
+    const dy = e.clientY - sy; reset();
+    if (canDisc() && (inDrop(e.clientX, e.clientY) || dy < -60)) { selIdx = idx; execDiscard(); }
+    else if (slot !== idx && slot >= 0 && slot < hand.length) {
+      const [mv] = hand.splice(idx, 1); hand.splice(slot, 0, mv);
+      if (selIdx === idx) selIdx = slot;
+      else if (selIdx !== null) { if (idx < selIdx && slot >= selIdx) selIdx--; else if (idx > selIdx && slot <= selIdx) selIdx++; }
+      playSnd('card-deal'); renderJuego();
+    } else renderJuego();
+    moved = true; drag = false; setTimeout(() => { moved = false; }, 300);
+  };
 
-    renderJuego();
+  on(dom, 'pointerup', endDrag); on(dom, 'pointercancel', endDrag);
+  on(dom, 'click', e => {
+    if (moved) { moved = false; e.preventDefault(); return e.stopPropagation(); }
+    e.stopPropagation();
+    const card = hand[idx], now = Date.now();
+    if (card && tapTrack.id === card.id && (now - tapTrack.ts) < 380 && canDisc()) return trigDiscard(idx);
+    tapTrack = { id: card ? card.id : null, ts: now }; selCard(idx);
+  });
+  on(dom, 'dblclick', e => { e.preventDefault(); e.stopPropagation(); if (canDisc()) trigDiscard(idx); });
+}
+win.habilitarArrastreReorden = habilitarArrastreReorden;
+
+function sendOrLocal(t, p, fn) { if (isGuest()) sendAct(t, p); else { fn(); syncUI(); } }
+function drawDeckUI() {
+  if (!canDraw()) return;
+  if (isGuest()) return sendAct('robar_mazo');
+  const c = engine.robarMazo(miSeat);
+  if (engine.fase === 'fin_ronda') { syncUI(); return showEndModal(); }
+  if (c) playSnd('card-draw');
+  syncUI();
+}
+function drawDiscardUI() { if (canDraw() && engine.discardPile.length) sendOrLocal('robar_pozo', {}, () => { engine.robarPozo(miSeat); playSnd('card-draw'); }); }
+function execDiscard() {
+  if (!canDisc()) return;
+  const hand = me()?.hand;
+  if (selIdx === null || selIdx < 0 || !hand || selIdx >= hand.length) return alert("Selecciona una carta primero.");
+  if (engine.origenRobo === 'pozo' && engine.cartaRobada && hand[selIdx]?.id === engine.cartaRobada.id) return alert("No puedes tirar la misma carta robada del pozo.");
+  const idx = selIdx; selIdx = null; tapTrack = { id: null, ts: 0 };
+  if (isGuest()) return sendAct('descartar', { cardIndex: idx });
+  engine.descartarCarta(miSeat, idx); playSnd('card-discard'); syncUI(); botTurn();
+}
+const confirmCutUI = () => { if (engine?.fase === 'acomodo') (isGuest() ? sendAct('confirmar_corte') : endCutUI()); };
+
+[['btn-robar-mazo', drawDeckUI], ['stock-pile-container', drawDeckUI], ['btn-robar-pozo', drawDiscardUI], ['btn-descartar', execDiscard],
+ ['btn-confirmar-corte', confirmCutUI], ['turn-status-banner', confirmCutUI], ['btn-ver-resultados-mesa', confirmCutUI], ['btn-header-siguiente-mano', nextRound],
+ ['btn-siguiente-mano', nextRound], ['btn-cerrar-fin-ronda', nextRound], ['btn-salir', salirAlLobby], ['btn-guardar-config', saveCfg],
+ ['btn-reglamento', () => abrirModal('modal-reglamento')], ['btn-ver-reglamento-lobby', () => abrirModal('modal-reglamento')],
+ ['btn-guia', () => abrirModal('modal-guia')], ['btn-config', () => abrirModal('modal-config')],
+ ['btn-start-1v1', () => win.iniciarSolo(2)], ['btn-start-4p', () => win.iniciarSolo(4)],
+ ['discard-pile-container', () => { if (canDraw()) drawDiscardUI(); else if (canDisc() && selIdx !== null) execDiscard(); }],
+ ['btn-acomodar-todas', () => { if (engine?.fase === 'acomodo') sendOrLocal('acomodar_todas', {}, () => { if (engine.acomodarTodasDelJugador(miSeat) > 0) playSnd('card-deal'); }); }],
+ ['btn-auto-ordenar', () => { const p = me(); if (!p) return; p.hand = engine.autoOrganizarMano(p.hand); selIdx = null; playSnd('card-deal'); renderJuego(); }],
+ ['btn-cortar', () => {
+   if (!canDisc()) return;
+   const h = me()?.hand;
+   if (selIdx === null || selIdx < 0 || !h || selIdx >= h.length) return alert("Selecciona la carta para cortar.");
+   if (!engine.puedeCortar(miSeat, selIdx)) return alert("Necesitas <= 5 pts sueltos o Conga.");
+   const idx = selIdx; selIdx = null; tapTrack = { id: null, ts: 0 };
+   if (isGuest()) sendAct('cortar', { cardIndex: idx }); else iniciarFaseAcomodoUI(miSeat, idx);
+ }]
+].forEach(([id, fn]) => on($(id), 'click', fn));
+
+function iniciarFaseAcomodoUI(cSeat, cardIdx) {
+  const info = engine?.partidoIniciado ? engine.iniciarCorte(cSeat, cardIdx) : null;
+  if (!info) return;
+  playSnd('cut'); selIdx = null;
+  if (info.permiteAcomodo) engine.players.forEach(p => { if (p.isBot && p.seat !== cSeat && !p.eliminado) engine.acomodarTodasDelJugador(p.seat); });
+  syncUI();
+}
+function endCutUI() {
+  if (!engine || (!engine.finalizarCorte() && engine.fase !== 'fin_ronda')) return;
+  syncUI(); showEndModal();
+}
+const strip = cards => cards.map(c => `<div class="meld-card-mini rd-mini" style="background-image:url('${cUrl(c)}')"></div>`).join('');
+
+function showEndModal() {
+  const E = engine, res = E.resultadoRonda; if (!res) return;
+  const modal = $('modal-fin-ronda'), body = $('fin-ronda-body'), canR = E.puedeReenganchar(miSeat);
+  if (res.victoriaDirecta) { setTxt('fin-ronda-title', "🏆 ¡CONGA LIMPIA! PARTIDO GANADO 🏆"); playSnd('win'); }
+  else if (res.mazoAgotado) setTxt('fin-ronda-title', "📦 Mazo agotado");
+  else {
+    const p = E.players[res.cortadorSeat], nom = p?.name?.trim() && p.name.trim().toUpperCase() !== 'TÚ' ? p.name : (res.cortadorSeat === miSeat ? 'Tú' : 'El rival');
+    setTxt('fin-ronda-title', res.cortadorSeat === miSeat ? "✂️ Cortaste la ronda" : `✂️ ${nom} cortó`);
+  }
+  let html = res.detalles.map(d => {
+    const p = E.players[d.seat], disp = d.seat === miSeat ? `${d.name || 'Tú'} (Tú)` : oppName({ seat: d.seat, name: d.name });
+    const mH = p.melds?.length ? `<div class="rd-grp"><span class="rd-lbl lig">Ligas:</span>${p.melds.map(m => `<div class="rd-meld">${strip(m)}</div>`).join('')}</div>` : '';
+    const uH = p.unmelded?.length ? `<div class="rd-grp"><span class="rd-lbl sue">Sueltas (${p.puntosSueltos}p):</span><div class="rd-meld">${strip(p.unmelded)}</div></div>` : '';
+    return `<div class="rd-card"><div class="rd-row"><strong class="name">${esc(disp)}</strong><span class="rd-pts ${d.puntosRonda <= 0 ? 'ok' : 'bad'}">${d.puntosRonda > 0 ? '+' : ''}${d.puntosRonda} Pts</span></div><div class="rd-motivo">${esc(d.motivo)}</div><div class="rd-row"><span>Total:</span><strong>${p.puntosAcumulados}/${E.config.limitePuntos}${p.eliminado ? ' 💀' : ''}</strong></div>${mH}${uH}</div>`;
+  }).join('');
+  if (modoJuego === 'singleplayer') E.players.forEach(p => {
+    if (p.isBot && E.puedeReenganchar(p.seat)) { E.reenganchar(p.seat); html += `<div class="rd-reeng">🔄 ${esc(p.name)} reenganchó con ${p.puntosAcumulados} pts.</div>`; }
+  });
+  const btnR = $('btn-reenganchar');
+  if (btnR) {
+    if (canR) {
+      const maxP = Math.max(...E.players.filter(x => !x.eliminado).map(x => x.puntosAcumulados));
+      btnR.innerText = `🔄 Reengancharse (${maxP} pts)`; btnR.style.display = 'flex';
+      btnR.onclick = () => { E.reenganchar(miSeat); playSnd('card-deal'); btnR.style.display = 'none'; showEndModal(); renderJuego(); };
+    } else btnR.style.display = 'none';
+  }
+  if (E.partidoFinalizado && !canR) html += `<div class="rd-win">🎉 ¡${esc(E.players[E.ganadorPartido]?.name || 'GANADOR')} CAMPEÓN! 🎉</div>`;
+  body.innerHTML = html; modal.style.display = 'flex'; modal.onpointerdown = modal.onwheel = stopNext;
+  if (!E.partidoFinalizado && !canR) startNext();
 }
 
-function finalizarFaseAcomodoUI() {
-    if (!engine) return;
-    const ok = engine.finalizarCorte();
-    if (!ok && engine.fase !== 'fin_ronda') return;
-
-    if (modoJuego === 'multiplayer') {
-        window.FirebaseManager.sincronizarEstado(engine);
-    }
-
-    renderJuego();
-    mostrarModalFinRonda();
+function startNext() {
+  stopNext(); const btn = $('btn-siguiente-mano'); if (!btn || isGuest()) return;
+  let n = 8; btn.style.display = 'block'; btn.innerText = `🃏 Siguiente Mano (${n}s)`;
+  nextTimer = setInterval(() => { if (--n <= 0) { stopNext(); nextRound(); } else btn.innerText = `🃏 Siguiente Mano (${n}s)`; }, 1000);
+}
+function stopNext() { if (nextTimer) { clearInterval(nextTimer); nextTimer = null; } showEl($('btn-siguiente-mano'), 'none'); }
+function nextRound() {
+  stopNext(); cerrarModal('modal-fin-ronda'); selIdx = null;
+  if (engine.partidoFinalizado || isGuest()) return;
+  showEl($('table-melds-area'), 'none'); engine.iniciarRonda(); playSnd('shuffle'); syncMP(); renderJuego(); botTurn();
 }
 
-// -------------------------------------------------------------
-// MODAL FIN DE RONDA Y PROGRESIÓN FLUIDA
-// -------------------------------------------------------------
-function mostrarModalFinRonda() {
-    const res = engine.resultadoRonda;
-    if (!res) return;
+const abrirModal = id => showEl($(id), 'flex'), cerrarModal = id => showEl($(id), 'none');
+doc.querySelectorAll('.modal-close-btn,[data-close]').forEach(b => on(b, 'click', () => cerrarModal(b.dataset.close || b.closest('.modal-overlay').id)));
+doc.querySelectorAll('.modal-overlay').forEach(ov => on(ov, 'click', e => { if (e.target === ov && ov.id !== 'modal-fin-ronda' && ov.id !== 'modal-sala') cerrarModal(ov.id); }));
 
-    const modal = document.getElementById('modal-fin-ronda');
-    const title = document.getElementById('fin-ronda-title');
-    const body = document.getElementById('fin-ronda-body');
-    const btnSiguiente = document.getElementById('btn-siguiente-mano');
+function cerrarMenuHamburguesa() { showEl($('dropdown-menu-hamburguesa'), 'none'); }
+win.cerrarMenuHamburguesa = cerrarMenuHamburguesa;
+on($('btn-menu-hamburguesa'), 'click', e => {
+  e.stopPropagation(); const dd = $('dropdown-menu-hamburguesa'); if (!dd) return;
+  const open = dd.style.display === 'flex'; dd.style.display = open ? 'none' : 'flex';
+  if (!open) showEl($('h-btn-salir'), $('btn-salir')?.style.display === 'none' ? 'none' : 'flex');
+});
+on(doc, 'click', e => { if (!$('mobile-menu-container')?.contains(e.target)) cerrarMenuHamburguesa(); });
+['marcador', 'guia', 'reglamento', 'config', 'salir'].forEach(k => on($(`h-btn-${k}`), 'click', () => { cerrarMenuHamburguesa(); $(`btn-${k}`)?.click(); }));
 
-    if (res.victoriaDirecta) {
-        title.innerText = "🏆 ¡CONGA LIMPIA! PARTIDO GANADO 🏆";
-        playSound('win');
-    } else if (res.mazoAgotado) {
-        title.innerText = "📦 Mazo agotado - Fin de Ronda";
-    } else {
-        const cortador = engine.players[res.cortadorSeat];
-        let cortadorNom = cortador ? cortador.name : 'Un jugador';
-        if (!cortadorNom || cortadorNom.trim() === '' || cortadorNom.trim().toUpperCase() === 'TÚ') {
-            cortadorNom = (res.cortadorSeat === miSeat) ? 'Tú' : 'El rival';
-        }
-        title.innerText = (res.cortadorSeat === miSeat)
-            ? `✂️ Cortaste la ronda`
-            : `✂️ ${cortadorNom} ha cortado la ronda`;
-    }
-
-    let html = '';
-    res.detalles.forEach(d => {
-        const p = engine.players[d.seat];
-        let meldsHTML = '';
-        if (p.melds && p.melds.length > 0) {
-            meldsHTML += `<div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; align-items:center;">
-                <span style="font-size:0.75rem; color:#f1c40f; font-weight:bold;">Ligas:</span>`;
-            p.melds.forEach(m => {
-                meldsHTML += `<div style="display:flex; background:rgba(0,0,0,0.3); padding:2px 4px; border-radius:4px; margin-right:4px;">`;
-                m.forEach(c => {
-                    const url = (typeof c.getAssetUrl === 'function') ? c.getAssetUrl() : new Carta(c.valor, c.palo, c.esComodin, c.id).getAssetUrl();
-                    meldsHTML += `<div class="meld-card-mini" style="background-image:url('${url}'); width:34px; height:50px; margin:0 -4px;" title="${c.valor} de ${c.palo}"></div>`;
-                });
-                meldsHTML += `</div>`;
-            });
-            meldsHTML += `</div>`;
-        }
-
-        let unmeldedHTML = '';
-        if (p.unmelded && p.unmelded.length > 0) {
-            unmeldedHTML += `<div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; align-items:center;">
-                <span style="font-size:0.75rem; color:#e74c3c; font-weight:bold;">Sueltas (${p.puntosSueltos}p):</span>
-                <div style="display:flex; margin-left:4px;">`;
-            p.unmelded.forEach(c => {
-                const url = (typeof c.getAssetUrl === 'function') ? c.getAssetUrl() : new Carta(c.valor, c.palo, c.esComodin, c.id).getAssetUrl();
-                unmeldedHTML += `<div class="meld-card-mini" style="background-image:url('${url}'); width:34px; height:50px; margin:0 -4px;" title="${c.valor} de ${c.palo}"></div>`;
-            });
-            unmeldedHTML += `</div></div>`;
-        }
-
-        let displayName = d.name;
-        if (d.seat === miSeat) {
-            displayName = `${d.name || 'Tú'} (Tú)`;
-        } else if (!displayName || displayName.trim() === '' || displayName.trim().toUpperCase() === 'TÚ') {
-            displayName = (modoJuego === 'multiplayer') ? 'Rival' : `Bot ${d.seat === 1 ? 'Tatú' : (d.seat === 2 ? 'Gaucho' : 'Pampero')}`;
-        }
-
-        html += `
-            <div style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15); border-radius:10px; padding:12px; margin-bottom:8px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                    <strong style="color:var(--gold); font-size:1.05rem;">${displayName}</strong>
-                    <span style="font-weight:bold; font-size:1.1rem; color:${d.puntosRonda <= 0 ? '#2ecc71' : '#e74c3c'};">
-                        ${d.puntosRonda > 0 ? '+' : ''}${d.puntosRonda} Pts
-                    </span>
-                </div>
-                <div style="font-size:0.85rem; color:#bbb; margin-bottom:6px;">${d.motivo}</div>
-                <div style="display:flex; justify-content:space-between; font-size:0.85rem; color:#ddd; margin-bottom:4px;">
-                    <span>Puntaje total acumulado:</span>
-                    <strong>${p.puntosAcumulados} / ${engine.config.limitePuntos} pts ${p.eliminado ? '(Eliminado)' : ''}</strong>
-                </div>
-                ${meldsHTML}
-                ${unmeldedHTML}
-            </div>
-        `;
-    });
-
-    // Reenganche automático para bots si corresponde
-    if (modoJuego === 'singleplayer') {
-        engine.players.forEach(p => {
-            if (p.isBot && engine.puedeReenganchar(p.seat)) {
-                engine.reenganchar(p.seat);
-                html += `
-                    <div style="background:rgba(39, 174, 96, 0.2); border:1px solid #27ae60; border-radius:8px; padding:8px; margin-top:8px; font-size:0.85rem; color:#2ecc71; text-align:center;">
-                        🔄 ${p.name} ha usado el reenganche con ${p.puntosAcumulados} pts.
-                    </div>
-                `;
-            }
-        });
-    }
-
-    const btnReenganchar = document.getElementById('btn-reenganchar');
-    if (btnReenganchar) {
-        if (engine.puedeReenganchar(miSeat)) {
-            const activos = engine.players.filter(x => !x.eliminado);
-            const maxPuntos = Math.max(...activos.map(x => x.puntosAcumulados));
-            btnReenganchar.innerText = `🔄 Reengancharse al Partido con ${maxPuntos} pts`;
-            btnReenganchar.style.display = 'flex';
-            btnReenganchar.onclick = () => {
-                engine.reenganchar(miSeat);
-                playSound('card-deal');
-                btnReenganchar.style.display = 'none';
-                mostrarModalFinRonda();
-                renderJuego();
-            };
-        } else {
-            btnReenganchar.style.display = 'none';
-        }
-    }
-
-    if (engine.partidoFinalizado && !engine.puedeReenganchar(miSeat)) {
-        const ganador = engine.players[engine.ganadorPartido];
-        html += `
-            <div style="background:linear-gradient(135deg, #f1c40f, #e67e22); color:#000; padding:14px; border-radius:12px; text-align:center; font-weight:800; font-size:1.15rem; margin-top:12px;">
-                🎉 ¡${ganador ? ganador.name : 'GANADOR'} ES EL CAMPEÓN DEL PARTIDO! 🎉
-            </div>
-        `;
-    }
-
-    body.innerHTML = html;
-    modal.style.display = 'flex';
-
-    // Si el usuario toca o hace scroll en el modal para leer las cartas, pausamos el auto-avance
-    const pausarAutoAvance = () => {
-        ocultarBotonSiguienteMano();
-    };
-    modal.onpointerdown = pausarAutoAvance;
-    modal.onwheel = pausarAutoAvance;
-
-    // Activar botón flotante con cuenta regresiva cómoda (8s) si no hay reenganche pendiente
-    if (!engine.partidoFinalizado && !engine.puedeReenganchar(miSeat)) {
-        iniciarConteoProximaMano();
-    }
-}
-
-function iniciarConteoProximaMano() {
-    ocultarBotonSiguienteMano();
-    const btn = document.getElementById('btn-siguiente-mano');
-    if (!btn) return;
-
-    if (modoJuego === 'multiplayer' && miRol !== 'creador') {
-        // En multijugador, el invitado espera al anfitrión
-        return;
-    }
-
-    btn.style.display = 'block';
-    let count = 8;
-    btn.innerText = `🃏 Siguiente Mano (${count}s)`;
-
-    autoAdvanceInterval = setInterval(() => {
-        count--;
-        if (count <= 0) {
-            ocultarBotonSiguienteMano();
-            avanzarSiguienteMano();
-        } else {
-            btn.innerText = `🃏 Siguiente Mano (${count}s)`;
-        }
-    }, 1000);
-}
-
-function ocultarBotonSiguienteMano() {
-    if (autoAdvanceInterval) {
-        clearInterval(autoAdvanceInterval);
-        autoAdvanceInterval = null;
-    }
-    const btn = document.getElementById('btn-siguiente-mano');
-    if (btn) btn.style.display = 'none';
-}
-
-function avanzarSiguienteMano() {
-    ocultarBotonSiguienteMano();
-    cerrarModal('modal-fin-ronda');
-    selectedCardIndex = null;
-
-    if (engine.partidoFinalizado) return;
-
-    if (modoJuego === 'multiplayer' && miRol !== 'creador') {
-        return; // Invitado espera actualización del anfitrión
-    }
-
-    const tableMeldsArea = document.getElementById('table-melds-area');
-    if (tableMeldsArea) tableMeldsArea.style.display = 'none';
-
-    engine.iniciarRonda();
-    playSound('shuffle');
-    if (modoJuego === 'multiplayer') {
-        window.FirebaseManager.sincronizarEstado(engine);
-    }
-    renderJuego();
-
-    verificarTurnoBot();
-}
-
-document.getElementById('btn-siguiente-mano').addEventListener('click', avanzarSiguienteMano);
-document.getElementById('btn-cerrar-fin-ronda').addEventListener('click', avanzarSiguienteMano);
-
-// -------------------------------------------------------------
-// CONTROL DE MODALES (MARCADOR, REGLAS, CONFIG)
-// -------------------------------------------------------------
-function abrirModal(id) {
-    const el = document.getElementById(id);
-    if (el) el.style.display = 'flex';
-}
-
-function cerrarModal(id) {
-    const el = document.getElementById(id);
-    if (el) el.style.display = 'none';
-}
-
-document.querySelectorAll('.modal-close-btn, [data-close]').forEach(btn => {
-    btn.addEventListener('click', () => {
-        const target = btn.dataset.close || btn.closest('.modal-overlay').id;
-        cerrarModal(target);
-    });
+on($('btn-marcador'), 'click', () => {
+  const tb = $('marcador-tbody'), E = engine;
+  if (tb && E) {
+    tb.innerHTML = E.players.map(p => {
+      const n = p.seat === miSeat ? `${p.name || 'Tú'} (Tú)` : oppName(p);
+      return `<tr><td><strong>${esc(n)}</strong></td><td class="rd-pts ${p.puntosAcumulados > 80 ? 'bad' : ''}">${p.puntosAcumulados}/${E.config.limitePuntos}</td><td>${p.eliminado ? '💀' : '🟢'}</td></tr>`;
+    }).join('');
+  }
+  abrirModal('modal-marcador');
 });
 
-document.querySelectorAll('.modal-overlay').forEach(overlay => {
-    overlay.addEventListener('click', (e) => {
-        if (e.target === overlay && overlay.id !== 'modal-fin-ronda' && overlay.id !== 'modal-sala') {
-            cerrarModal(overlay.id);
-        }
-    });
-});
-
-window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        document.querySelectorAll('.modal-overlay').forEach(overlay => {
-            if (overlay.id !== 'modal-fin-ronda' && overlay.style.display === 'flex') {
-                cerrarModal(overlay.id);
-            }
-        });
-    }
-});
-
-document.getElementById('btn-reglamento').addEventListener('click', () => abrirModal('modal-reglamento'));
-document.getElementById('btn-ver-reglamento-lobby').addEventListener('click', () => abrirModal('modal-reglamento'));
-document.getElementById('btn-guia').addEventListener('click', () => abrirModal('modal-guia'));
-document.getElementById('btn-config').addEventListener('click', () => abrirModal('modal-config'));
-document.getElementById('btn-guardar-config').addEventListener('click', guardarConfigLocal);
-document.getElementById('btn-salir').addEventListener('click', salirAlLobby);
-
-// -------------------------------------------------------------
-// MENÚ HAMBURGUESA PARA MÓVIL
-// -------------------------------------------------------------
-const btnMenuHamburguesa = document.getElementById('btn-menu-hamburguesa');
-const dropdownMenuHamburguesa = document.getElementById('dropdown-menu-hamburguesa');
-
-function toggleMenuHamburguesa() {
-    if (!dropdownMenuHamburguesa) return;
-    const isVisible = dropdownMenuHamburguesa.style.display === 'flex';
-    if (isVisible) {
-        dropdownMenuHamburguesa.style.display = 'none';
-    } else {
-        dropdownMenuHamburguesa.style.display = 'flex';
-        const btnSalir = document.getElementById('btn-salir');
-        const hBtnSalir = document.getElementById('h-btn-salir');
-        if (hBtnSalir && btnSalir) {
-            hBtnSalir.style.display = (btnSalir.style.display === 'none') ? 'none' : 'flex';
-        }
-    }
+function onRemoteAct(a) {
+  const E = engine, f = E?.fase, s = a?.seat, p = a?.payload;
+  if (miRol !== 'creador' || !a?.tipo || s === miSeat) return;
+  const key = a._key || `${s}_${a.tipo}_${a.ts}`;
+  if (seenKeys.has(key)) return; // Fix CE-15
+  seenKeys.add(key); if (seenKeys.size > 200) seenKeys.delete(seenKeys.values().next().value);
+  if (f !== 'acomodo' && s !== E.turnoSeat) return;
+  if (a.tipo === 'robar_mazo' && f === 'robar') { E.robarMazo(s); playSnd('card-draw'); }
+  else if (a.tipo === 'robar_pozo' && f === 'robar') { E.robarPozo(s); playSnd('card-draw'); }
+  else if (a.tipo === 'descartar' && f === 'descartar' && typeof p?.cardIndex === 'number') { E.descartarCarta(s, p.cardIndex); playSnd('card-discard'); syncMP(); renderJuego(); return botTurn(); }
+  else if (a.tipo === 'cortar' && f === 'descartar' && typeof p?.cardIndex === 'number') return iniciarFaseAcomodoUI(s, p.cardIndex);
+  else if (a.tipo === 'colocar_carta' && f === 'acomodo' && p?.cartaId) E.colocarCarta(s, p.cartaId);
+  else if (a.tipo === 'acomodar_todas' && f === 'acomodo') E.acomodarTodasDelJugador(s);
+  else if (a.tipo === 'confirmar_corte' && f === 'acomodo') return endCutUI();
+  else return;
+  syncMP(); renderJuego();
 }
 
-function cerrarMenuHamburguesa() {
-    if (dropdownMenuHamburguesa) dropdownMenuHamburguesa.style.display = 'none';
-}
-
-if (btnMenuHamburguesa) {
-    btnMenuHamburguesa.addEventListener('click', (e) => {
-        e.stopPropagation();
-        toggleMenuHamburguesa();
-    });
-}
-
-document.addEventListener('click', (e) => {
-    const container = document.getElementById('mobile-menu-container');
-    if (container && !container.contains(e.target)) {
-        cerrarMenuHamburguesa();
-    }
-});
-
-const hBtnMarcador = document.getElementById('h-btn-marcador');
-if (hBtnMarcador) {
-    hBtnMarcador.addEventListener('click', () => {
-        cerrarMenuHamburguesa();
-        document.getElementById('btn-marcador').click();
-    });
-}
-
-const hBtnGuia = document.getElementById('h-btn-guia');
-if (hBtnGuia) {
-    hBtnGuia.addEventListener('click', () => {
-        cerrarMenuHamburguesa();
-        document.getElementById('btn-guia').click();
-    });
-}
-
-const hBtnReglamento = document.getElementById('h-btn-reglamento');
-if (hBtnReglamento) {
-    hBtnReglamento.addEventListener('click', () => {
-        cerrarMenuHamburguesa();
-        document.getElementById('btn-reglamento').click();
-    });
-}
-
-const hBtnConfig = document.getElementById('h-btn-config');
-if (hBtnConfig) {
-    hBtnConfig.addEventListener('click', () => {
-        cerrarMenuHamburguesa();
-        document.getElementById('btn-config').click();
-    });
-}
-
-const hBtnSalir = document.getElementById('h-btn-salir');
-if (hBtnSalir) {
-    hBtnSalir.addEventListener('click', () => {
-        cerrarMenuHamburguesa();
-        document.getElementById('btn-salir').click();
-    });
-}
-
-// Marcador
-document.getElementById('btn-marcador').addEventListener('click', () => {
-    const tbody = document.getElementById('marcador-tbody');
-    if (tbody && engine) {
-        tbody.innerHTML = '';
-        engine.players.forEach(p => {
-            let pDisplayName = p.name;
-            if (p.seat === miSeat) {
-                pDisplayName = `${p.name || 'Tú'} (Tú)`;
-            } else if (!pDisplayName || pDisplayName.trim() === '' || pDisplayName.trim().toUpperCase() === 'TÚ') {
-                pDisplayName = (modoJuego === 'multiplayer') ? 'Rival' : `Bot ${p.seat === 1 ? 'Tatú' : (p.seat === 2 ? 'Gaucho' : 'Pampero')}`;
-            }
-            const tr = document.createElement('tr');
-            tr.style.borderBottom = '1px solid rgba(255,255,255,0.1)';
-            tr.innerHTML = `
-                <td style="padding:10px; font-weight:bold;">${pDisplayName}</td>
-                <td style="padding:10px; font-size:1.1rem; color:${p.puntosAcumulados > 80 ? '#e74c3c' : 'var(--gold)'};">${p.puntosAcumulados} / ${engine.config.limitePuntos}</td>
-                <td style="padding:10px;">${p.eliminado ? '💀 Eliminado' : '🟢 En Juego'}</td>
-            `;
-            tbody.appendChild(tr);
-        });
-    }
-    abrirModal('modal-marcador');
-});
-
-// -------------------------------------------------------------
-// BOTONES DEL LOBBY
-// -------------------------------------------------------------
-document.getElementById('btn-start-1v1').addEventListener('click', () => window.iniciarSolo(2));
-document.getElementById('btn-start-4p').addEventListener('click', () => window.iniciarSolo(4));
-
-// -------------------------------------------------------------
-// MULTIJUGADOR ONLINE Y SINCRONIZACIÓN REMOTA
-// -------------------------------------------------------------
-let ultimaAccionProcesadaTs = 0;
-function procesarAccionRemota(accion) {
-    if (miRol !== 'creador' || !accion || !accion.tipo) return;
-    if (accion.seat === miSeat) return;
-    if (accion.ts && accion.ts <= ultimaAccionProcesadaTs) return;
-    ultimaAccionProcesadaTs = accion.ts || Date.now();
-
-    const seat = accion.seat;
-    if (engine.fase !== 'acomodo' && seat !== engine.turnoSeat) return;
-
-    if (accion.tipo === 'robar_mazo') {
-        if (engine.fase === 'robar') {
-            engine.robarMazo(seat);
-            playSound('card-draw');
-            window.FirebaseManager.sincronizarEstado(engine);
-            renderJuego();
-        }
-    } else if (accion.tipo === 'robar_pozo') {
-        if (engine.fase === 'robar') {
-            engine.robarPozo(seat);
-            playSound('card-draw');
-            window.FirebaseManager.sincronizarEstado(engine);
-            renderJuego();
-        }
-    } else if (accion.tipo === 'descartar') {
-        if (engine.fase === 'descartar' && typeof accion.payload?.cardIndex === 'number') {
-            engine.descartarCarta(seat, accion.payload.cardIndex);
-            playSound('card-discard');
-            window.FirebaseManager.sincronizarEstado(engine);
-            renderJuego();
-            verificarTurnoBot();
-        }
-    } else if (accion.tipo === 'cortar') {
-        if (engine.fase === 'descartar' && typeof accion.payload?.cardIndex === 'number') {
-            iniciarFaseAcomodoUI(seat, accion.payload.cardIndex);
-        }
-    } else if (accion.tipo === 'colocar_carta') {
-        if (engine.fase === 'acomodo' && accion.payload?.cartaId) {
-            engine.colocarCarta(seat, accion.payload.cartaId);
-            window.FirebaseManager.sincronizarEstado(engine);
-            renderJuego();
-        }
-    } else if (accion.tipo === 'acomodar_todas') {
-        if (engine.fase === 'acomodo') {
-            engine.acomodarTodasDelJugador(seat);
-            window.FirebaseManager.sincronizarEstado(engine);
-            renderJuego();
-        }
-    } else if (accion.tipo === 'confirmar_corte') {
-        if (engine.fase === 'acomodo') {
-            finalizarFaseAcomodoUI();
-        }
-    }
-}
-
-function aplicarEstadoJuegoRemoto(estadoJuego) {
-    if (!estadoJuego) return;
-    if (!engine) engine = new CongaEngine();
-    engine.partidoIniciado = true;
-    engine.rondaActual = estadoJuego.rondaActual;
-    engine.turnoSeat = estadoJuego.turnoSeat;
-    engine.fase = estadoJuego.fase;
-    engine.ultimoCortador = estadoJuego.ultimoCortador;
-    engine.partidoFinalizado = !!estadoJuego.partidoFinalizado;
-    engine.ganadorPartido = estadoJuego.ganadorPartido;
-
-    // Información de corte y acomodo
-    if (estadoJuego.corteInfo) {
-        engine.corteInfo = {
-            ...estadoJuego.corteInfo,
-            melds: (estadoJuego.corteInfo.melds || []).map(m => m.map(c => new Carta(c.valor, c.palo, c.esComodin, c.id))),
-            unmelded: (estadoJuego.corteInfo.unmelded || []).map(c => new Carta(c.valor, c.palo, c.esComodin, c.id)),
-            cartaDescarte: estadoJuego.corteInfo.cartaDescarte ? new Carta(
-                estadoJuego.corteInfo.cartaDescarte.valor,
-                estadoJuego.corteInfo.cartaDescarte.palo,
-                estadoJuego.corteInfo.cartaDescarte.esComodin,
-                estadoJuego.corteInfo.cartaDescarte.id
-            ) : null
-        };
-    } else {
-        engine.corteInfo = null;
-    }
-
-    if (Array.isArray(estadoJuego.cartasAcomodadas)) {
-        engine.cartasAcomodadas = estadoJuego.cartasAcomodadas.map(a => ({
-            ...a,
-            carta: a.carta ? new Carta(a.carta.valor, a.carta.palo, a.carta.esComodin, a.carta.id) : null
-        }));
-    } else {
-        engine.cartasAcomodadas = [];
-    }
-
-    // Pozo de descarte
-    if (Array.isArray(estadoJuego.discardPile)) {
-        engine.discardPile = estadoJuego.discardPile.map(c => new Carta(c.valor, c.palo, c.esComodin, c.id));
-    } else {
-        engine.discardPile = [];
-    }
-
-    // Representación visual del mazo
-    if (typeof estadoJuego.deckCount === 'number') {
-        engine.deck = new Array(estadoJuego.deckCount).fill(null).map((_, i) => new Carta(1, 'Espada', false, `deck_${i}`));
-    }
-
-    // Jugadores
-    if (Array.isArray(estadoJuego.players)) {
-        engine.numPlayers = estadoJuego.players.length;
-        engine.players = estadoJuego.players.map(pData => {
-            const p = new Jugador(pData.seat, pData.name, pData.isBot);
-            p.puntosAcumulados = pData.puntosAcumulados || 0;
-            p.eliminado = !!pData.eliminado;
-            p.reenganches = pData.reenganches || 0;
-            p.puntosSueltos = pData.puntosSueltos || 0;
-            p.hand = (pData.hand || []).map(c => new Carta(c.valor, c.palo, c.esComodin, c.id));
-            p.melds = (pData.melds || []).map(m => m.map(c => new Carta(c.valor, c.palo, c.esComodin, c.id)));
-            p.unmelded = (pData.unmelded || []).map(c => new Carta(c.valor, c.palo, c.esComodin, c.id));
-            return p;
-        });
-    }
-
-    // Garantizar invariante estricta: ninguna carta en mano de jugador puede estar en el pozo
-    const idCartasEnManos = new Set();
-    if (Array.isArray(engine.players)) {
-        engine.players.forEach(p => {
-            if (p && Array.isArray(p.hand)) {
-                p.hand.forEach(c => { if (c && c.id) idCartasEnManos.add(c.id); });
-            }
-        });
-    }
-    if (Array.isArray(engine.discardPile) && engine.discardPile.length > 0) {
-        engine.discardPile = engine.discardPile.filter(c => c && !idCartasEnManos.has(c.id));
-    }
-
-    // Modal de fin de ronda
-    if (estadoJuego.resultadoRonda) {
-        engine.resultadoRonda = estadoJuego.resultadoRonda;
-        const modal = document.getElementById('modal-fin-ronda');
-        if (modal && modal.style.display !== 'flex') {
-            mostrarModalFinRonda();
-        }
-    } else {
-        cerrarModal('modal-fin-ronda');
-    }
-
-    renderJuego();
+function aplicarEstadoJuegoRemoto(st) {
+  if (!st) return;
+  const E = engine || (engine = new CongaEngine()), ci = st.corteInfo;
+  Object.assign(E, {
+    partidoIniciado: true, rondaActual: st.rondaActual, turnoSeat: st.turnoSeat, fase: st.fase,
+    ultimoCortador: st.ultimoCortador, partidoFinalizado: !!st.partidoFinalizado, ganadorPartido: st.ganadorPartido,
+    corteInfo: ci ? { ...ci, melds: mapMM(ci.melds), unmelded: mapM(ci.unmelded), cartaDescarte: ci.cartaDescarte ? mapCard(ci.cartaDescarte) : null } : null,
+    cartasAcomodadas: Array.isArray(st.cartasAcomodadas) ? st.cartasAcomodadas.map(a => ({ ...a, carta: a.carta ? mapCard(a.carta) : null })) : [],
+    discardPile: Array.isArray(st.discardPile) ? mapM(st.discardPile) : []
+  });
+  if (typeof st.deckCount === 'number') E.deck = Array.from({ length: st.deckCount }, (_, i) => new Carta(1, 'Espada', false, `deck_${i}`));
+  if (Array.isArray(st.players)) {
+    E.numJugadores = st.players.length; // Fix CE-7
+    E.players = st.players.map(pd => Object.assign(new Jugador(pd.seat, pd.name, pd.isBot), {
+      puntosAcumulados: pd.puntosAcumulados || 0, eliminado: !!pd.eliminado, reenganches: pd.reenganches || 0,
+      puntosSueltos: pd.puntosSueltos || 0, hand: mapM(pd.hand), melds: mapMM(pd.melds), unmelded: mapM(pd.unmelded)
+    }));
+  }
+  const inH = new Set(); E.players.forEach(p => p?.hand?.forEach(c => c?.id && inH.add(c.id)));
+  if (E.discardPile.length) E.discardPile = E.discardPile.filter(c => c && !inH.has(c.id));
+  if (st.resultadoRonda) { E.resultadoRonda = st.resultadoRonda; if ($('modal-fin-ronda')?.style.display !== 'flex') showEndModal(); }
+  else cerrarModal('modal-fin-ronda');
+  renderJuego();
 }
 window.aplicarEstadoJuegoRemoto = aplicarEstadoJuegoRemoto;
 
-// Multijugador Online: Abrir Modal Crear Sala
-document.getElementById('btn-crear-online').addEventListener('click', () => {
-    if (!window.FirebaseManager || !window.FirebaseManager.isAvailable()) {
-        alert("Firebase no está conectado. Revisa tu conexión a internet.");
-        return;
-    }
-    const modalTitle = document.getElementById('modal-sala-title');
-    if (modalTitle) modalTitle.innerText = "🌐 Crear Sala Online";
-    document.getElementById('form-crear-sala').style.display = 'flex';
-    document.getElementById('form-unirse-sala').style.display = 'none';
-    document.getElementById('info-sala-espera').style.display = 'none';
-    const crearInput = document.getElementById('input-crear-nombre');
-    if (crearInput) {
-        crearInput.value = (engine.config.nombreJugador && engine.config.nombreJugador !== 'TÚ') ? engine.config.nombreJugador : '';
-        crearInput.focus();
-    }
-    abrirModal('modal-sala');
-});
-
-// Confirmar Crear Sala (Host)
-const btnConfirmarCrear = document.getElementById('btn-confirmar-crear');
-if (btnConfirmarCrear) {
-    btnConfirmarCrear.addEventListener('click', async () => {
-        if (!window.FirebaseManager || !window.FirebaseManager.isAvailable()) {
-            alert("Firebase no está conectado. Revisa tu conexión a internet.");
-            return;
-        }
-        const inputNom = document.getElementById('input-crear-nombre');
-        let nombre = inputNom ? inputNom.value.trim() : '';
-        if (!nombre || nombre.toUpperCase() === 'TÚ') {
-            nombre = (engine.config.nombreJugador && engine.config.nombreJugador.toUpperCase() !== 'TÚ') 
-                ? engine.config.nombreJugador 
-                : 'Anfitrión';
-        }
-        setPlayerNickname(nombre);
-
-        try {
-            const res = await window.FirebaseManager.crearSala(nombre, 2, true, engine.config);
-            miSeat = 0;
-            miRol = 'creador';
-            modoJuego = 'multiplayer';
-
-            const modalTitle = document.getElementById('modal-sala-title');
-            if (modalTitle) modalTitle.innerText = "🌐 Sala de Espera";
-            document.getElementById('form-crear-sala').style.display = 'none';
-            document.getElementById('form-unirse-sala').style.display = 'none';
-            document.getElementById('info-sala-espera').style.display = 'block';
-            document.getElementById('sala-codigo-display').innerText = res.codigo;
-            document.getElementById('btn-host-iniciar').style.display = 'block';
-            
-            document.getElementById('room-code-tag').innerText = res.codigo;
-            document.getElementById('room-code-tag').style.display = 'inline-block';
-
-            window.FirebaseManager.escucharSala((sala) => {
-                const lista = document.getElementById('sala-lista-jugadores');
-                if (lista && sala.jugadores) {
-                    lista.innerHTML = sala.jugadores.map(j => `<div style="padding:6px; background:rgba(255,255,255,0.1); border-radius:6px;">👤 ${j.name} (Listo)</div>`).join('');
-                }
-
-                // El chat solo se habilita cuando alguien entra a la sala (al menos 2 jugadores)
-                if (window.ChatManager) {
-                    const alguienEntro = Boolean(sala.jugadores && sala.jugadores.length >= 2);
-                    window.ChatManager.habilitarChat(alguienEntro, res.codigo);
-                }
-            }, (accion) => {
-                procesarAccionRemota(accion);
-            });
-        } catch(err) {
-            alert("Error creando sala: " + err.message);
-        }
-    });
+function openRoomModal(mode, code = '') {
+  const c = mode === 'crear'; setTxt('modal-sala-title', c ? '🌐 Crear Sala Online' : '🔑 Unirse a Sala Online');
+  setVis($('form-crear-sala'), c, 'flex'); setVis($('form-unirse-sala'), !c, 'flex'); showEl($('info-sala-espera'), 'none');
+  const nick = (engine.config.nombreJugador && engine.config.nombreJugador !== 'TÚ') ? engine.config.nombreJugador : '';
+  const inp = $(c ? 'input-crear-nombre' : 'input-unirse-nombre'); if (inp) { inp.value = nick; if (c) inp.focus(); }
+  if (!c) setVal('input-codigo-sala', code);
+  abrirModal('modal-sala');
 }
 
-// Host hace click en Iniciar Partida
-document.getElementById('btn-host-iniciar').addEventListener('click', async () => {
-    modoJuego = 'multiplayer';
-    miSeat = 0;
-    miRol = 'creador';
-    cerrarModal('modal-sala');
-    document.getElementById('start-screen').style.display = 'none';
-    actualizarVisibilidadSalir(true);
-
-    if (window.ChatManager && window.FirebaseManager) {
-        const alguienEntro = Boolean(engine.players.length >= 2 && !engine.players[1]?.isBot);
-        window.ChatManager.habilitarChat(alguienEntro, window.FirebaseManager.getCodigoSala());
-    }
-
-    await window.FirebaseManager.iniciarPartidaOnline(engine);
-    renderJuego();
-    verificarTurnoBot();
-});
-
-// Unirse con Código
-document.getElementById('btn-unirse-online').addEventListener('click', () => {
-    const modalTitle = document.getElementById('modal-sala-title');
-    if (modalTitle) modalTitle.innerText = "🔑 Unirse a Sala Online";
-    document.getElementById('form-crear-sala').style.display = 'none';
-    document.getElementById('form-unirse-sala').style.display = 'flex';
-    document.getElementById('info-sala-espera').style.display = 'none';
-    const unirseInput = document.getElementById('input-unirse-nombre');
-    if (unirseInput) {
-        unirseInput.value = (engine.config.nombreJugador && engine.config.nombreJugador !== 'TÚ') ? engine.config.nombreJugador : '';
-    }
-    const codeInput = document.getElementById('input-codigo-sala');
-    if (codeInput) codeInput.value = '';
-    abrirModal('modal-sala');
-});
-
-// Unirse a una sala pública desde el lobby
-window.unirseDesdeListaPublica = function(codigo) {
-    const modalTitle = document.getElementById('modal-sala-title');
-    if (modalTitle) modalTitle.innerText = "🔑 Unirse a Sala Online";
-    document.getElementById('form-crear-sala').style.display = 'none';
-    document.getElementById('form-unirse-sala').style.display = 'flex';
-    document.getElementById('info-sala-espera').style.display = 'none';
-    document.getElementById('input-codigo-sala').value = codigo;
-    const unirseInput = document.getElementById('input-unirse-nombre');
-    if (unirseInput) {
-        unirseInput.value = (engine.config.nombreJugador && engine.config.nombreJugador !== 'TÚ') ? engine.config.nombreJugador : '';
-    }
-    abrirModal('modal-sala');
-};
-
-document.getElementById('btn-confirmar-unirse').addEventListener('click', async () => {
-    const code = document.getElementById('input-codigo-sala').value.trim();
-    if (!code) return alert("Por favor ingresa un código válido.");
-
-    const inputNom = document.getElementById('input-unirse-nombre');
-    let nombre = inputNom ? inputNom.value.trim() : '';
-    if (!nombre || nombre.toUpperCase() === 'TÚ') {
-        nombre = (engine.config.nombreJugador && engine.config.nombreJugador.toUpperCase() !== 'TÚ') 
-            ? engine.config.nombreJugador 
-            : 'Invitado';
-    }
-    setPlayerNickname(nombre);
-
-    try {
-        const res = await window.FirebaseManager.unirseSala(code, nombre);
-        
-        modoJuego = 'multiplayer';
-        miSeat = res.seat;
-        miRol = 'invitado';
-
-        const modalTitle = document.getElementById('modal-sala-title');
-        if (modalTitle) modalTitle.innerText = "🌐 Sala de Espera";
-        document.getElementById('form-crear-sala').style.display = 'none';
-        document.getElementById('form-unirse-sala').style.display = 'none';
-        document.getElementById('info-sala-espera').style.display = 'block';
-        document.getElementById('sala-codigo-display').innerText = code;
-        document.getElementById('btn-host-iniciar').style.display = 'none';
-        document.getElementById('room-code-tag').innerText = code;
-        document.getElementById('room-code-tag').style.display = 'inline-block';
-
-        window.FirebaseManager.escucharSala((sala) => {
-            const lista = document.getElementById('sala-lista-jugadores');
-            if (lista && sala.jugadores) {
-                lista.innerHTML = sala.jugadores.map(j => `<div style="padding:6px; background:rgba(255,255,255,0.1); border-radius:6px;">👤 ${j.name} (Listo)</div>`).join('');
-            }
-
-            if (window.ChatManager) {
-                const enSalaConRivales = Boolean(sala.jugadores && sala.jugadores.length >= 2);
-                window.ChatManager.habilitarChat(enSalaConRivales, code);
-            }
-
-            if (sala.estado === 'jugando' && sala.estadoJuego) {
-                cerrarModal('modal-sala');
-                document.getElementById('start-screen').style.display = 'none';
-                actualizarVisibilidadSalir(true);
-                if (window.ChatManager) {
-                    const enSalaConRivales = Boolean(sala.jugadores && sala.jugadores.length >= 2);
-                    window.ChatManager.habilitarChat(enSalaConRivales, code);
-                }
-                aplicarEstadoJuegoRemoto(sala.estadoJuego);
-            } else if (sala.estado === 'finalizado') {
-                alert("La sala fue cerrada por el anfitrión.");
-                salirAlLobby();
-            }
-        });
-    } catch(e) {
-        alert("Error al unirse: " + e.message);
-    }
-});
-
-// Escuchar Salas Públicas en el lobby
-if (window.FirebaseManager && window.FirebaseManager.isAvailable()) {
-    window.FirebaseManager.escucharSalasPublicas((salas) => {
-        const container = document.getElementById('lista-salas-container');
-        if (!container) return;
-        if (salas.length === 0) {
-            container.innerHTML = '<div style="color:#888; font-size:0.85rem; text-align:center;">No hay salas públicas esperando. ¡Sé el primero en crear una!</div>';
-            return;
-        }
-        container.innerHTML = salas.map(s => `
-            <div style="display:flex; justify-content:space-between; align-items:center; background:rgba(255,255,255,0.08); padding:8px 12px; border-radius:8px;">
-                <div><strong>${s.codigo}</strong> (${s.creador})</div>
-                <button class="btn-icon" onclick="window.unirseDesdeListaPublica('${s.codigo}')" style="padding:4px 10px; font-size:0.8rem;">Entrar</button>
-            </div>
-        `).join('');
-    });
+function enterRoomWait(code, seat, isHost) {
+  miSeat = seat; miRol = isHost ? 'creador' : 'invitado'; modoJuego = 'multiplayer';
+  setTxt('modal-sala-title', '🌐 Sala de Espera');
+  ['form-crear-sala', 'form-unirse-sala'].forEach(id => showEl($(id), 'none'));
+  showEl($('info-sala-espera'), 'block');
+  setTxt('sala-codigo-display', code); setTxt('room-code-tag', code);
+  setVis($('btn-host-iniciar'), isHost, 'block'); showEl($('room-code-tag'), 'inline-block');
+  FM().escucharSala(s => {
+    if ($('sala-lista-jugadores') && s.jugadores) $('sala-lista-jugadores').innerHTML = s.jugadores.map(j => `<div class="sala-ply">👤 ${esc(j.name)}</div>`).join('');
+    const en = Boolean(s.jugadores?.length >= 2); CM()?.habilitarChat(en, code);
+    if (!isHost && s.estado === 'jugando' && s.estadoJuego) { cerrarModal('modal-sala'); showEl($('start-screen'), 'none'); setSalir(true); CM()?.habilitarChat(en, code); aplicarEstadoJuegoRemoto(s.estadoJuego); }
+    else if (!isHost && s.estado === 'finalizado') { alert("Sala cerrada."); salirAlLobby(); }
+  }, isHost ? onRemoteAct : undefined);
 }
 
-// Sincronización en vivo de campos de Apodo
-['input-lobby-nombre', 'input-crear-nombre', 'input-unirse-nombre', 'cfg-nombre'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) {
-        el.addEventListener('input', (e) => setPlayerNickname(e.target.value));
-    }
+const getNick = (id, fb) => { const v = $(id)?.value.trim() || ''; return (v && v.toUpperCase() !== 'TÚ') ? v : (engine.config.nombreJugador?.toUpperCase() !== 'TÚ' ? engine.config.nombreJugador : fb); };
+const errMsg = e => alert("Error: " + e.message);
+on($('btn-crear-online'), 'click', () => FM()?.isAvailable() ? openRoomModal('crear') : alert("Firebase off."));
+on($('btn-unirse-online'), 'click', () => openRoomModal('unirse', ''));
+win.unirseDesdeListaPublica = c => openRoomModal('unirse', c);
+
+on($('btn-confirmar-crear'), 'click', async () => {
+  const fm = FM(); if (!fm?.isAvailable()) return alert("Firebase off.");
+  const n = getNick('input-crear-nombre', 'Anfitrión'); setNick(n);
+  fm.crearSala(n, 2, true, engine.config).then(r => enterRoomWait(r.codigo, 0, true), errMsg);
 });
 
-// -------------------------------------------------------------
-// ATAJOS DE TECLADO
-// -------------------------------------------------------------
-window.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-
-    if (e.key === 'Escape') {
-        document.querySelectorAll('.modal-overlay').forEach(m => m.style.display = 'none');
-        return;
-    }
-
-    if (!engine || !engine.partidoIniciado || engine.turnoSeat !== miSeat) return;
-
-    if (e.key === ' ' || e.key === 'r' || e.key === 'R') {
-        // Espacio o R: Robar del mazo
-        if (engine.fase === 'robar') {
-            e.preventDefault();
-            document.getElementById('btn-robar-mazo').click();
-        }
-    } else if (e.key === 'p' || e.key === 'P') {
-        // P: Robar del pozo
-        if (engine.fase === 'robar') {
-            e.preventDefault();
-            document.getElementById('btn-robar-pozo').click();
-        }
-    } else if (e.key === 'd' || e.key === 'D') {
-        // D: Descartar
-        if (engine.fase === 'descartar' && selectedCardIndex !== null) {
-            e.preventDefault();
-            ejecutarDescarteHumano();
-        }
-    } else if (e.key === 'c' || e.key === 'C') {
-        // C: Cortar
-        if (engine.fase === 'descartar' && selectedCardIndex !== null && engine.puedeCortar(miSeat, selectedCardIndex)) {
-            e.preventDefault();
-            document.getElementById('btn-cortar').click();
-        }
-    } else if (e.key >= '1' && e.key <= '8') {
-        // Teclas 1 a 8 para seleccionar carta
-        const idx = parseInt(e.key) - 1;
-        if (engine.players[miSeat] && idx < engine.players[miSeat].hand.length) {
-            e.preventDefault();
-            seleccionarCarta(idx);
-        }
-    }
+on($('btn-host-iniciar'), 'click', async () => {
+  const fm = FM(); modoJuego = 'multiplayer'; miSeat = 0; miRol = 'creador';
+  cerrarModal('modal-sala'); showEl($('start-screen'), 'none'); setSalir(true);
+  CM()?.habilitarChat(Boolean(engine.players.length >= 2 && !engine.players[1]?.isBot), fm?.getCodigoSala());
+  await fm.iniciarPartidaOnline(engine); renderJuego(); botTurn();
 });
 
-// Inicializar configuración y escala responsiva al cargar
-cargarConfigLocal();
-window.addEventListener('resize', ajustarEscalaResponsiva);
-window.addEventListener('orientationchange', ajustarEscalaResponsiva);
-ajustarEscalaResponsiva();
+on($('btn-confirmar-unirse'), 'click', async () => {
+  const code = $('input-codigo-sala').value.trim(); if (!code) return alert("Código inválido.");
+  const n = getNick('input-unirse-nombre', 'Invitado'); setNick(n);
+  FM().unirseSala(code, n).then(r => enterRoomWait(code, r.seat, false), errMsg);
+});
 
-// Inicializar Gestor de Chat y Llamadas de Voz (oculto por defecto)
-if (window.ChatManager) {
-    window.ChatManager.init();
-    window.ChatManager.habilitarChat(false);
-}
+FM()?.isAvailable() && FM().escucharSalasPublicas(salas => {
+  const c = $('lista-salas-container');
+  if (c) c.innerHTML = salas.length ? salas.map(s => `<div class="room-row"><div><strong>${esc(s.codigo)}</strong> (${esc(s.creador)})</div><button class="btn-icon" onclick="window.unirseDesdeListaPublica('${esc(s.codigo)}')">Entrar</button></div>`).join('')
+    : '<div class="empty-rooms">Sin salas públicas.</div>';
+});
+
+NICKS.forEach(id => on($(id), 'input', e => setNick(e.target.value)));
+
+on(win, 'keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.key === 'Escape') return doc.querySelectorAll('.modal-overlay').forEach(ov => { if (ov.id !== 'modal-fin-ronda' && ov.id !== 'modal-sala' && ov.style.display === 'flex') cerrarModal(ov.id); });
+  if (!engine?.partidoIniciado || engine.turnoSeat !== miSeat) return;
+  const k = e.key.toLowerCase();
+  if ((e.key === ' ' || k === 'r') && engine.fase === 'robar') { e.preventDefault(); $('btn-robar-mazo').click(); }
+  else if (k === 'p' && engine.fase === 'robar') { e.preventDefault(); $('btn-robar-pozo').click(); }
+  else if (k === 'd' && engine.fase === 'descartar' && selIdx !== null) { e.preventDefault(); execDiscard(); }
+  else if (k === 'c' && engine.fase === 'descartar' && selIdx !== null && engine.puedeCortar(miSeat, selIdx)) { e.preventDefault(); $('btn-cortar').click(); }
+  else if (e.key >= '1' && e.key <= '8') { const i = parseInt(e.key) - 1; if (i < (engine.players[miSeat]?.hand.length || 0)) { e.preventDefault(); selCard(i); } }
+});
+
+loadCfg();
+on(win, 'resize', scaleUI); on(win, 'orientationchange', scaleUI);
+scaleUI(); CM()?.init(); CM()?.habilitarChat(false);
