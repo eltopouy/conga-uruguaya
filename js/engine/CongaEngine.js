@@ -291,28 +291,43 @@ class CongaEngine {
       }
     }
 
-    // 2. Escaleras (runs 3..7)
+    // 2. Escaleras (runs 3..7, incluyendo salto de carta intermedia cubierta por comodín: Fix CE-25)
     const w0 = wCnt > 0 ? (1 << wildIdx[0]) : 0, w1 = wCnt > 1 ? (1 << wildIdx[1]) : 0;
+    const emitRun = (minR, r, mask, pts, nat, gaps) => {
+      const outSp = (minR - 1) + (maxR - r), maxW = Math.min(wCnt, 2, 7 - nat);
+      for (let w = gaps; w <= maxW; w++) {
+        if (nat + w < 3 || (w - gaps) > outSp) continue;
+        if (!w) mc = pushM(mc, mask, pts, nat, 1);
+        else if (w === 1) { mc = pushM(mc, mask | w0, pts + 25, nat + 1, 1); for (let wi = 1; wi < wCnt; wi++) mc = pushM(mc, mask | (1 << wildIdx[wi]), pts + 25, nat + 1, 1); }
+        else if (wCnt === 2) mc = pushM(mc, mask | w0 | w1, pts + 50, nat + 2, 1);
+        else for (let a = 0; a < wCnt; a++) for (let b = a + 1; b < wCnt; b++) mc = pushM(mc, mask | (1 << wildIdx[a]) | (1 << wildIdx[b]), pts + 50, nat + 2, 1);
+      }
+    };
+    const dfsRun = (arr, len, lastPos, minR, prevR, mask, pts, nat, gaps) => {
+      for (let en = lastPos + 1; en < len; en++) {
+        const idx = arr[en], r = cRank[idx]; if (r === prevR) continue;
+        const ng = gaps + (r - prevR - 1); if (ng > wCnt) break;
+        const nm = mask | (1 << idx), np = pts + cPts[idx], nn = nat + 1;
+        emitRun(minR, r, nm, np, nn, ng);
+        if (nn < 7) dfsRun(arr, len, en, minR, r, nm, np, nn, ng);
+      }
+    };
     for (let s = 0; s < 4; s++) {
       const len = suitLen[s]; if (!len || len + wCnt < 3) continue;
       const arr = suitIdx[s];
       for (let i = 1; i < len; i++) { const k = arr[i], kr = cRank[k]; let j = i - 1; while (j >= 0 && cRank[arr[j]] > kr) { arr[j + 1] = arr[j]; j--; } arr[j + 1] = k; }
       for (let st = 0; st < len; st++) {
-        const i0 = arr[st], minR = cRank[i0]; let mask = 1 << i0, pts = cPts[i0], prevR = minR, gaps = 0, nat = 1;
-        if (wCnt >= 2 && maxR >= 3) for (let a = 0; a < wCnt; a++) for (let b = a + 1; b < wCnt; b++) mc = pushM(mc, mask | (1 << wildIdx[a]) | (1 << wildIdx[b]), pts + 50, 3, 1);
-        for (let en = st + 1; en < len; en++) {
-          const idx = arr[en], r = cRank[idx]; if (r === prevR) continue;
-          gaps += r - prevR - 1; if (gaps > wCnt) break;
-          prevR = r; mask |= 1 << idx; pts += cPts[idx]; nat++;
-          const outSp = (minR - 1) + (maxR - r), maxW = Math.min(wCnt, 2, 7 - nat);
-          for (let w = gaps; w <= maxW; w++) {
-            if (nat + w < 3 || (w - gaps) > outSp) continue;
-            if (!w) mc = pushM(mc, mask, pts, nat, 1);
-            else if (w === 1) { mc = pushM(mc, mask | w0, pts + 25, nat + 1, 1); for (let wi = 1; wi < wCnt; wi++) mc = pushM(mc, mask | (1 << wildIdx[wi]), pts + 25, nat + 1, 1); }
-            else if (wCnt === 2) mc = pushM(mc, mask | w0 | w1, pts + 50, nat + 2, 1);
-            else for (let a = 0; a < wCnt; a++) for (let b = a + 1; b < wCnt; b++) mc = pushM(mc, mask | (1 << wildIdx[a]) | (1 << wildIdx[b]), pts + 50, nat + 2, 1);
+        const i0 = arr[st], minR = cRank[i0];
+        if (wCnt >= 2 && maxR >= 3) for (let a = 0; a < wCnt; a++) for (let b = a + 1; b < wCnt; b++) mc = pushM(mc, (1 << i0) | (1 << wildIdx[a]) | (1 << wildIdx[b]), cPts[i0] + 50, 3, 1);
+        if (!wCnt || len < 3) {
+          let mask = 1 << i0, pts = cPts[i0], prevR = minR, gaps = 0, nat = 1;
+          for (let en = st + 1; en < len; en++) {
+            const idx = arr[en], r = cRank[idx]; if (r === prevR) continue;
+            gaps += r - prevR - 1; if (gaps > wCnt) break;
+            prevR = r; mask |= 1 << idx; pts += cPts[idx]; nat++;
+            emitRun(minR, r, mask, pts, nat, gaps);
           }
-        }
+        } else dfsRun(arr, len, st, minR, minR, 1 << i0, cPts[i0], 1, 0);
       }
     }
     extRes.mCount = mc; extRes.totalPts = totPts; extRes.wCount = wCnt;

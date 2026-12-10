@@ -39,13 +39,12 @@ class ChatManager {
   _setupDOM() {
     if (this.listenersAttached) return; this.listenersAttached = true;
     const onClk = (id, fn) => $(id)?.addEventListener('click', fn);
-    [['floating-chat-btn', e => { e.stopPropagation(); this.toggleChat(); }], ['btn-chat', e => { e.stopPropagation(); this.toggleChat(); }],
-     ['h-btn-chat', e => { e.stopPropagation(); win.cerrarMenuHamburguesa?.(); this.toggleChat(); }], ['btn-close-chat', e => { e.stopPropagation(); this.cerrarChat(); }],
+    [['floating-chat-btn', e => { e.stopPropagation(); this.toggleChat(); }], ['btn-close-chat', e => { e.stopPropagation(); this.cerrarChat(); }],
      ['btn-voice-join', () => this.toggleLlamadaVoz()], ['btn-voice-mute', () => this.toggleSilenciarMic()],
      ['btn-voice-deafen', () => this.toggleSilenciarAltavoz()], ['btn-voice-hangup', () => this.colgarLlamadaVoz()]
     ].forEach(([id, fn]) => onClk(id, fn));
 
-    doc.addEventListener('pointerdown', e => { if (this.isOpen && ['chat-drawer', 'floating-chat-btn', 'btn-chat', 'h-btn-chat'].every(i => !$(i)?.contains(e.target))) this.cerrarChat(); });
+    doc.addEventListener('pointerdown', e => { if (this.isOpen && ['chat-drawer', 'floating-chat-btn'].every(i => !$(i)?.contains(e.target))) this.cerrarChat(); });
     doc.addEventListener('keydown', e => { if (e.key === 'Escape' && this.isOpen) this.cerrarChat(); });
     $('chat-input-form')?.addEventListener('submit', e => { e.preventDefault(); const i = $('chat-input-field'); if (i?.value.trim()) { this.enviarMensaje(i.value.trim(), 'texto'); i.value = ''; } });
     doc.querySelectorAll('.quick-reaction-btn').forEach(b => b.addEventListener('click', () => this.enviarMensaje(b.getAttribute('data-text') || b.innerText.trim(), 'reaccion')));
@@ -55,7 +54,6 @@ class ChatManager {
     const on = this.habilitado = Boolean(hab), fb = $('floating-chat-btn');
     fb?.classList.toggle('chat-enabled', on);
     if (fb) fb.style.display = on ? 'flex' : 'none';
-    show('btn-chat', on ? 'block' : 'none'); show('h-btn-chat', on ? 'flex' : 'none');
     if (on) { if (code && !this.chatSubscriptionActive) this.conectarSalaOnline(code); else this._updUI(); return; }
     if (this.isOpen) this.cerrarChat();
     if (this.voice.active) this.colgarLlamadaVoz();
@@ -123,10 +121,10 @@ class ChatManager {
   _actualizarBadges() { this._updUI(); }
 
   _updUI() {
-    const fb = $('floating-chat-btn'), tb = $('top-chat-badge'), hb = $('h-chat-badge'), s = (id, v) => show(id, v);
+    const fb = $('floating-chat-btn'), s = (id, v) => show(id, v);
     if (!this.habilitado) {
       if (fb) { fb.classList.remove('chat-enabled'); fb.style.display = 'none'; }
-      return s('top-chat-badge', 'none'), s('h-chat-badge', 'none');
+      return;
     }
     const act = this.voice.active, st = act ? 'rojo' : (this.unreadCount > 0 ? 'amarillo' : 'verde');
     const tip = act ? 'Voz activa 🔴' : (this.unreadCount > 0 ? `${this.unreadCount} sin leer 🟡` : 'Listo 🟢'), cnt = this.unreadCount > 9 ? '9+' : String(this.unreadCount);
@@ -136,7 +134,6 @@ class ChatManager {
     if (dot) Object.assign(dot, { className: `chat-status-dot dot-${st}`, title: tip }).style.display = 'block';
     if (ub) { ub.innerText = cnt; ub.style.display = this.unreadCount > 0 ? 'inline-flex' : 'none'; }
     s('voice-active-indicator', act ? 'block' : 'none');
-    [tb, hb].forEach(b => { if (!b) return; b.className = `chat-nav-dot dot-${st}`; b.innerText = st === 'amarillo' ? cnt : (st === 'rojo' ? '🔴' : ''); b.style.display = st === 'verde' ? 'inline-block' : 'inline-flex'; });
   }
 
   _pop(msg, mio) {
@@ -157,6 +154,7 @@ class ChatManager {
       v.connecting = true; this._vUI("Conectando...", "connecting");
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
       Object.assign(v, { localStream: stream, active: true, connecting: false, muted: false, deafened: false });
+      win?.sound?.setVoiceDucking?.(true);
       this._vad(stream, false);
       if (isMP()) {
         const s = FM().getMiSeat();
@@ -201,6 +199,7 @@ class ChatManager {
     try { v.audioContext?.close(); } catch (_) {}
     cancelAnimationFrame(v.animFrameId); cancelAnimationFrame(v.remoteAnimFrameId); // Fix CE-17
     Object.assign(v, { localStream: null, peerConnection: null, audioContext: null, animFrameId: null, remoteAnimFrameId: null, active: false, connecting: false, isSpeaking: false });
+    win?.sound?.setVoiceDucking?.(false);
     if (isMP()) { FM().removerParticipanteVoz(FM().getMiSeat()); FM().limpiarSenalesVoz(); }
     this._vUI("Voz off", "disconnected"); this._vBtns(); this._updUI();
     doc.querySelectorAll('.speaking-ring').forEach(el => el.classList.remove('speaking-ring'));

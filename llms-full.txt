@@ -1,0 +1,127 @@
+# Conga Uruguaya — Documentación Completa (llms-full.txt)
+
+> Referencia extendida y verificable del juego de naipes Conga Uruguaya tal como lo implementa https://conga.servicioti.com.uy/ (gratis, sin publicidad, sin registro). Autor: Andrés Franchi Ugartemendía — ServicioTI (Uruguay). Idioma: español rioplatense (es-UY). Última actualización: 2026-12-10.
+
+## 1. Respuesta corta
+
+La Conga Uruguaya es un juego de cartas de la familia del Rummy que se juega con baraja española. Cada jugador busca ligar sus 7 cartas en escaleras (cartas correlativas del mismo palo) y piernas (cartas del mismo número). Se corta descartando la octava carta cuando los puntos de las cartas sin ligar suman 5 o menos. Quien acumula más del límite de puntos (normalmente 100) queda eliminado; gana el último en pie o quien logra una Conga Limpia.
+
+## 2. Material
+
+| Variante | Naipes | Comodines | Total | Rangos por palo |
+|---|---|---|---|---|
+| 48 cartas (por defecto) | 1 al 12 de Espadas, Bastos, Copas y Oros | 0 o 2 | 48 o 50 | 12 |
+| 40 cartas | 1 al 7 y 10, 11, 12 (sin 8 ni 9) | 0 o 2 | 40 o 42 | 10 (el 7 conecta con el 10) |
+
+Jugadores: de 2 a 4 (1 vs 1 contra IA, rueda de 4 contra 3 bots, o salas online de 2).
+
+## 3. Reparto y turno
+
+1. Se reparten 7 cartas a cada jugador y una 8.ª carta al jugador mano. El pozo empieza vacío.
+2. El mano abre la ronda descartando una de sus 8 cartas (o cortando si puede).
+3. En cada turno siguiente el jugador roba 1 carta (del mazo boca abajo o la superior del pozo) y luego descarta 1 carta o corta.
+4. Prohibición de rebote: si robaste del pozo, no podés descartar ni cortar con esa misma carta en ese turno.
+5. Si el mazo se agota, se baraja el pozo (salvo su carta superior) como nuevo mazo. Si no quedan cartas para reciclar, la ronda termina por mazo agotado y cada jugador suma sus puntos sueltos.
+6. El mano rota al siguiente jugador activo en cada ronda.
+
+## 4. Combinaciones
+
+- Escalera: 3 a 7 cartas correlativas del mismo palo. Los comodines pueden cubrir huecos o extender los extremos, sin pasar del As ni del Rey.
+- Pierna: 3 o 4 cartas del mismo número y palos distintos; admite como máximo 1 comodín.
+- Conga: escalera de 7 cartas (la mano completa).
+- En la baraja de 40 cartas la secuencia es 1-2-3-4-5-6-7-10-11-12; por eso 6-7-10 es una escalera válida.
+
+## 5. Valor de las cartas sueltas
+
+| Carta | Puntos sueltos |
+|---|---|
+| As (1) | 1 |
+| 2 a 9 | Valor nominal |
+| Sota (10), Caballo (11), Rey (12) | 10 |
+| Comodín sin ligar | 25 |
+
+## 6. Corte y puntuación
+
+| Tipo de cierre | Condición (7 cartas tras descartar) | Efecto en el cortador | Efecto en rivales |
+|---|---|---|---|
+| Conga Limpia | Escalera de 7 sin comodín | Gana el partido al instante | 0 puntos; no hay reenganche |
+| Conga con comodín | Escalera de 7 con 1 o 2 comodines | −25 puntos (mínimo 0) | Suman sus sueltas; sin acomodo |
+| Corte en 0 | Todas las cartas ligadas | −10 puntos (mínimo 0) | Suman sus sueltas; sin acomodo |
+| Corte con 1 a 5 puntos | Sueltas ≤ 5 | Suma sus sueltas | Acomodan y suman las sueltas restantes |
+| Corte castigado | Algún rival iguala o baja al cortador tras acomodar | Sueltas + 10 | El rival con menos puntos suma 0 |
+
+Acomodo: después de un corte de 1 a 5 puntos, cada rival puede colocar sus cartas sueltas (nunca las que ya forman parte de sus propios juegos) sobre las escaleras o piernas bajadas por el cortador. El simulador calcula el acomodo óptimo por búsqueda exhaustiva.
+
+## 7. Eliminación y reenganche
+
+- Límite configurable: 50, 100 (por defecto) o 150 puntos. Quien lo supera queda eliminado.
+- Reenganche: cada jugador puede reengancharse 1 sola vez por partido, entrando con el puntaje más alto entre los jugadores vivos. No es posible si el partido terminó por Conga Limpia.
+- Si queda un único jugador vivo, gana el partido.
+
+## 8. Conga Uruguaya vs Chinchón vs Rummy
+
+| Aspecto | Conga Uruguaya | Chinchón (España) | Rummy internacional |
+|---|---|---|---|
+| Baraja | Española de 40 o 48 + 2 comodines | Española de 40 o 48 + comodines | Francesa de 52 + jokers |
+| Cartas en mano | 7 (8 el mano) | 7 | 7 a 13 según variante |
+| Umbral de corte | ≤ 5 puntos sueltos | ≤ 1 a 5 según acuerdo | Bajar todas las cartas |
+| Jugada máxima | Conga Limpia: gana el partido | Chinchón: gana el partido | Rummy: bonificación |
+| Premio por corte perfecto | −10 (Corte 0) / −25 (Conga con comodín) | −10 habitual | Variable |
+| Castigo al cortador | +10 si un rival iguala o baja | Variable o inexistente | No habitual |
+| Reenganche | 1 vez, con el puntaje más alto vivo | Frecuente | No |
+
+## 9. Estadísticas verificadas del motor
+
+Combinaciones exactas (enumeración completa de manos de 7 cartas):
+
+| Mazo | Manos de 7 posibles | Congas Limpias | Probabilidad Conga Limpia servida | Congas con comodín | Probabilidad Conga con comodín |
+|---|---|---|---|---|---|
+| 48 + 2 comodines | 99.884.400 | 24 | 1 en 4.161.850 | 680 | 1 en 146.889 |
+| 48 sin comodines | 73.629.072 | 24 | 1 en 3.067.878 | 0 | — |
+| 40 + 2 comodines | 26.978.328 | 16 | 1 en 1.686.146 | 464 | 1 en 58.143 |
+| 40 sin comodines | 18.643.560 | 16 | 1 en 1.165.223 | 0 | — |
+
+Estimaciones Monte Carlo (50.000 manos por variante, semilla 0xC06A2026, solver óptimo del juego):
+
+| Mazo | Sueltas promedio en mano de 7 | Manos de 7 con al menos 1 juego | El mano puede cortar con sus 8 cartas iniciales | El mano tiene Corte 0 o Conga de entrada |
+|---|---|---|---|---|
+| 48 + 2 | 36,27 pts | 36,07 % | 3,45 % | 0,36 % |
+| 48 | 40,72 pts | 15,79 % | 0,53 % | 0,04 % |
+| 40 + 2 | 31,46 pts | 44,85 % | 6,64 % | 0,85 % |
+| 40 | 36,63 pts | 21,93 % | 1,23 % | 0,10 % |
+
+Conclusión práctica: el mazo de 40 cartas con comodines es el más rápido (más juegos y cortes); el de 48 sin comodines es el más largo y táctico.
+
+## 10. Funciones del simulador
+
+- Modos: 1 vs 1 contra IA, rueda de 4 jugadores, salas online públicas o privadas por código (CG-XXXX) con enlace de invitación.
+- IA en 3 niveles: Novato, Normal y Experto.
+- Chat con reacciones y llamada de voz P2P (WebRTC) en salas online.
+- Zoom de mesa con rueda del mouse, pellizco de dos dedos y teclas + / − / 0.
+- Cuadros de diálogo arrastrables y plegables para no tapar las cartas.
+- 4 paños de mesa, volumen ajustable, estadísticas persistentes y 8 logros.
+- PWA instalable que funciona sin conexión contra la IA.
+- Atajos: 1–8 seleccionar, Espacio/R robar del mazo, P robar del pozo, D descartar, C cortar, O auto-ordenar, clic derecho inspeccionar carta.
+
+## 11. Preguntas frecuentes
+
+**¿Cuántas cartas se reparten?** 7 a cada uno y 8 al mano.
+
+**¿Con cuánto se corta?** Con 5 puntos sueltos o menos tras descartar.
+
+**¿Qué es la Conga Limpia?** 7 cartas correlativas del mismo palo sin comodín; gana el partido.
+
+**¿Cuánto vale el comodín suelto?** 25 puntos.
+
+**¿Puedo tirar la carta que levanté del pozo?** No, en ese mismo turno está prohibido.
+
+**¿Es gratis?** Sí, gratis y sin publicidad, en celular, tablet y PC.
+
+## 12. Fuentes y enlaces
+
+- Juego: https://conga.servicioti.com.uy/
+- Guía HTML: https://conga.servicioti.com.uy/guia-conga-uruguaya.html
+- Reglamento en el blog: https://www.servicioti.com.uy/2026/10/conga-uruguaya-reglamento-guia-oficial.html
+- Portal de juegos: https://www.servicioti.com.uy/p/juegos-de-cartas-uruguayos-online-truco.html
+- Truco Uruguayo: https://truco-uruguayo.servicioti.com.uy/
+- Código fuente: https://github.com/eltopouy/conga-uruguaya

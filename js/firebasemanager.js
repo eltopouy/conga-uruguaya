@@ -17,12 +17,15 @@ if (typeof firebase !== 'undefined' && firebase.initializeApp) {
 }
 
 let miRol = null, miSeat = 0, codigoSalaActual = null, roomRef = null, hb = null;
+const subRefs = [];
+const trackRef = r => { if (r && !subRefs.includes(r)) subRefs.push(r); return r; };
+const clearSubRefs = () => { while (subRefs.length) { try { subRefs.pop()?.off?.(); } catch (_) {} } };
 const serC = c => c ? { valor: c.valor, palo: c.palo, esComodin: !!c.esComodin, id: c.id } : null;
 const serL = arr => (arr || []).map(serC);
 const genCode = () => { const ch = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; let c = "CG-"; for (let i = 0; i < 4; i++) c += ch[Math.floor(Math.random() * ch.length)]; return c; };
 const vozRef = p => roomRef?.child(`voz/${p}`);
-const onVal = (r, cb) => r?.on('value', s => s.exists() && cb(s.val()));
-const onAdd = (r, cb) => r?.on('child_added', s => s.exists() && cb(s.val()));
+const onVal = (r, cb) => trackRef(r)?.on('value', s => s.exists() && cb(s.val()));
+const onAdd = (r, cb) => trackRef(r)?.on('child_added', s => s.exists() && cb(s.val()));
 const noop = () => {};
 
 const FirebaseManager = {
@@ -81,7 +84,7 @@ const FirebaseManager = {
     if (miRol !== 'creador' || !roomRef) return;
     const topD = engine.discardPile.length ? engine.discardPile[engine.discardPile.length - 1] : null, c = engine.corteInfo;
     await roomRef.child('estadoJuego').set({
-      rondaActual: engine.rondaActual, turnoSeat: engine.turnoSeat, fase: engine.fase, deckCount: engine.deck.length,
+      rondaActual: engine.rondaActual, manoSeat: engine.manoSeat, turnoSeat: engine.turnoSeat, fase: engine.fase, deckCount: engine.deck.length,
       topDiscard: serC(topD), discardPile: serL(engine.discardPile), ultimoCortador: engine.ultimoCortador,
       resultadoRonda: engine.resultadoRonda, partidoFinalizado: engine.partidoFinalizado, ganadorPartido: engine.ganadorPartido, ts: Date.now(),
       corteInfo: c ? { cortadorSeat: c.cortadorSeat, cortadorNombre: c.cortadorNombre, puntosSueltos: c.puntosSueltos, esConga: c.esConga, esCongaLimpia: c.esCongaLimpia, esCongaConComodin: c.esCongaConComodin, esCorteCero: c.esCorteCero, permiteAcomodo: c.permiteAcomodo, cartaDescarte: serC(c.cartaDescarte), melds: (c.melds || []).map(serL), unmelded: serL(c.unmelded) } : null,
@@ -93,8 +96,9 @@ const FirebaseManager = {
   enviarAccion: (tipo, payload = {}) => roomRef?.child('acciones').push({ tipo, seat: miSeat, payload, ts: Date.now() }),
   escucharSala: (onState, onAct) => {
     if (!roomRef) return;
+    clearSubRefs();
     onVal(roomRef, s => onState?.(s));
-    roomRef.child('acciones').limitToLast(1).on('child_added', s => { if (!s.exists()) return; const a = s.val(); if (a && typeof a === 'object') a._key = s.key; onAct?.(a); });
+    trackRef(roomRef.child('acciones').limitToLast(1))?.on('child_added', s => { if (!s.exists()) return; const a = s.val(); if (a && typeof a === 'object') a._key = s.key; onAct?.(a); });
   },
   _iniciarHeartbeat: () => { clearInterval(hb); hb = setInterval(() => roomRef && db && roomRef.child(`heartbeats/${miSeat}`).set(Date.now()).catch(noop), 8000); },
   getMiSeat: () => miSeat, getMiRol: () => miRol, getCodigoSala: () => codigoSalaActual, getRoomRef: () => roomRef,
@@ -112,7 +116,7 @@ const FirebaseManager = {
   },
   actualizarEstadoHablandoVoz: (seat, spk) => vozRef(`participantes/${seat}/speaking`)?.set(!!spk).catch(noop),
   removerParticipanteVoz: seat => vozRef(`participantes/${seat}`)?.remove().catch(noop),
-  escucharParticipantesVoz: cb => vozRef('participantes')?.on('value', s => cb(s.exists() ? s.val() : {})),
+  escucharParticipantesVoz: cb => trackRef(vozRef('participantes'))?.on('value', s => cb(s.exists() ? s.val() : {})),
   enviarOfertaVoz: sdp => vozRef('signals/offer')?.set({ fromSeat: miSeat, sdp, ts: Date.now() }),
   escucharOfertaVoz: cb => onVal(vozRef('signals/offer'), cb),
   enviarRespuestaVoz: sdp => vozRef('signals/answer')?.set({ fromSeat: miSeat, sdp, ts: Date.now() }),
@@ -121,8 +125,9 @@ const FirebaseManager = {
   escucharCandidatosIceVoz: (rSeat, cb) => onAdd(vozRef(`signals/candidates_${rSeat}`), cb),
   limpiarSenalesVoz: () => vozRef('signals')?.remove().catch(noop),
   desconectar: () => {
-    clearInterval(hb);
-    if (roomRef) { if (miRol === 'creador') roomRef.update({ estado: 'finalizado' }).catch(noop); roomRef.off(); roomRef = null; }
+    clearInterval(hb); hb = null;
+    clearSubRefs();
+    if (roomRef) { if (miRol === 'creador') roomRef.update({ estado: 'finalizado' }).catch(noop); try { roomRef.off(); } catch (_) {} roomRef = null; }
     codigoSalaActual = miRol = null;
   }
 };

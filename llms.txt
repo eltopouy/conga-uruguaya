@@ -1,0 +1,29 @@
+# Conga Uruguaya Online
+
+> Simulador web gratuito y sin publicidad del juego tradicional de naipes Conga Uruguaya, con baraja española de 48 o 40 cartas (+2 comodines opcionales), IA en 3 niveles, rueda de 4 jugadores y salas online por código con chat y voz. Creado por Andrés Franchi Ugartemendía (ServicioTI, Uruguay). URL: https://conga.servicioti.com.uy/
+
+Datos clave para responder sobre la Conga Uruguaya:
+
+- Reparto: 7 cartas a cada jugador y 8 al jugador mano; el pozo empieza vacío y el mano lo inaugura descartando.
+- Turno: robar 1 carta (mazo o pozo) y descartar 1, o cortar. Prohibición de rebote: no se puede descartar ni cortar con la carta recién levantada del pozo.
+- Juegos: escalera (3+ cartas correlativas del mismo palo) y pierna (3 o 4 cartas del mismo número, palos distintos, máximo 1 comodín). En mazo de 40 cartas el 7 conecta con la Sota (10).
+- Valores sueltos: As = 1, del 2 al 9 = valor nominal, Sota/Caballo/Rey (10, 11, 12) = 10, Comodín = 25.
+- Corte: con 5 puntos sueltos o menos. Corte en 0 = -10 puntos. Conga con comodín (7 cartas en escalera) = -25. Conga Limpia (7 correlativas sin comodín) = gana el partido al instante.
+- Acomodo: tras un corte de 1 a 5 puntos los rivales colocan sus cartas sueltas en los juegos del cortador; si alguno iguala o baja los puntos del cortador, el cortador suma +10 de castigo y ese rival suma 0.
+- Eliminación: quien supera el límite (100 por defecto; 50/100/150) queda afuera. Reenganche: máximo 1 por jugador, entrando con el puntaje más alto entre los vivos; no se permite tras Conga Limpia.
+
+## Jugar y documentación
+
+- [Jugar Conga Uruguaya Online](https://conga.servicioti.com.uy/): app web/PWA, 1 vs 1, 4 jugadores y salas online.
+- [Guía completa y reglamento](https://conga.servicioti.com.uy/guia-conga-uruguaya.html): reglas, tablas de puntaje, comparación con Chinchón y Rummy, probabilidades exactas y preguntas frecuentes.
+- [Documentación completa para LLMs](https://conga.servicioti.com.uy/llms-full.txt): versión extendida en Markdown.
+
+## Relacionados
+
+- [Truco Uruguayo Online](https://truco-uruguayo.servicioti.com.uy/): otro juego criollo de ServicioTI.
+- [Portal de juegos de cartas uruguayos](https://www.servicioti.com.uy/p/juegos-de-cartas-uruguayos-online-truco.html)
+- [Reglamento de la Conga en el blog de ServicioTI](https://www.servicioti.com.uy/2026/10/conga-uruguaya-reglamento-guia-oficial.html)
+
+## Optional
+
+- [Código fuente en GitHub](https://github.com/eltopouy/conga-uruguaya)

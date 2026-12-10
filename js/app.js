@@ -1,12 +1,14 @@
-// js/app.js - Controlador Principal Conga Uruguaya
+// js/app.js - Controlador Principal Conga Uruguaya (Zoom, Modales Móviles, Sync No-Bloqueante, Logros y UX)
 
 let engine = new CongaEngine();
 const bot = new CongaBot('normal'), sound = new SoundManager();
-Object.assign(window, { engine, sound });
+Object.assign(window, { engine, bot, sound });
 
 let modoJuego = 'singleplayer', miSeat = 0, miRol = 'creador', selIdx = null;
 let nextTimer = null, botBusy = false, tapTrack = { id: null, ts: 0 };
 let cCardW = 128, cCardOv = -18, lastW = -1, lastH = -1;
+let syncWatchdog = null, toastTimer = null, achTimer = null;
+let statsRoundRecorded = -1, statsMatchRecorded = -1, reengancheUsadoEnPartido = false;
 const seenKeys = new Set();
 
 const doc = document, win = window, ls = localStorage, $ = id => doc.getElementById(id);
@@ -18,14 +20,14 @@ const setVal = (id, v) => { const e = $(id); if (e) e.value = v; };
 const chk = (id, v) => { const e = $(id); if (e) e.checked = v; };
 const FM = () => win.FirebaseManager;
 const CM = () => win.ChatManager;
+const SM = () => win.StatsManager;
 const isGuest = () => modoJuego === 'multiplayer' && miRol !== 'creador';
 const isMob = () => (win.innerWidth || 1024) <= 768;
 const canDisc = () => engine.turnoSeat === miSeat && engine.fase === 'descartar';
 const canDraw = () => engine.turnoSeat === miSeat && engine.fase === 'robar';
 const me = () => engine.players[miSeat];
-const syncMP = () => { if (modoJuego === 'multiplayer') FM().sincronizarEstado(engine); };
+const syncMP = () => { if (modoJuego === 'multiplayer') FM()?.sincronizarEstado(engine); };
 const syncUI = () => { syncMP(); renderJuego(); };
-const sendAct = (t, p) => FM().enviarAccion(t, p);
 const cUrl = c => typeof c?.getAssetUrl === 'function' ? c.getAssetUrl() : new Carta(c?.valor, c?.palo, c?.esComodin, c?.id).getAssetUrl();
 const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const fanTf = (i, n, a, y, tx = 0) => `${tx ? `translateX(${tx}px) ` : ''}rotate(${(i - (n - 1) / 2) * a}deg) translateY(${Math.abs(i - (n - 1) / 2) * y}px)`;
@@ -39,7 +41,203 @@ Object.defineProperty(win, 'miSeat', { get: () => miSeat, set: v => { miSeat = v
 Object.defineProperty(win, 'modoJuego', { get: () => modoJuego, set: v => { modoJuego = v; }, configurable: true });
 Object.defineProperty(win, 'miRol', { get: () => miRol, set: v => { miRol = v; }, configurable: true });
 
+// Indicador de sincronización online NO oscurecedor y con watchdog anti-bloqueo
+function showSyncPending(label = '⟳ Sincronizando...') {
+  const pill = $('mp-sync-pill');
+  if (pill) { pill.innerText = label; pill.style.display = 'inline-flex'; }
+  clearTimeout(syncWatchdog);
+  syncWatchdog = setTimeout(clearSyncPending, 3500);
+}
+function clearSyncPending() {
+  clearTimeout(syncWatchdog); syncWatchdog = null;
+  showEl($('mp-sync-pill'), 'none');
+}
+const sendAct = (t, p) => { showSyncPending(); return FM()?.enviarAccion(t, p); };
+
+function showToast(msg, ms = 2400) {
+  let el = $('conga-toast-banner');
+  if (!el) { el = mk('div', '', ''); el.id = 'conga-toast-banner'; doc.body.appendChild(el); }
+  el.innerText = msg; el.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.style.display = 'none'; }, ms);
+}
+win.showToast = showToast;
+
+function showAchievementQueue(list) {
+  if (!Array.isArray(list) || !list.length) return;
+  const ach = list[0], rest = list.slice(1), box = $('achievement-toast');
+  playSnd('achievement');
+  if (!box) return;
+  setTxt('ach-toast-icon', ach.icon || '🏆');
+  setTxt('ach-toast-title', `${ach.title} — ${ach.desc}`);
+  box.style.display = 'flex';
+  clearTimeout(achTimer);
+  achTimer = setTimeout(() => {
+    box.style.display = 'none';
+    if (rest.length) setTimeout(() => showAchievementQueue(rest), 250);
+  }, 3400);
+}
+
+// Zoom y Paneo de Mesa (rueda del mouse + pellizco táctil de 2 dedos + atajos +/-/0)
+const TableZoom = {
+  scale: 1, panX: 0, panY: 0, min: 0.75, max: 1.85,
+  _pinchDist: 0, _pinchScale: 1, _pinchMidX: 0, _pinchMidY: 0, _startPanX: 0, _startPanY: 0,
+  clampPan(px, py, sc) {
+    if (sc <= 1.01) return { x: 0, y: 0 };
+    const st = $('table-zoom-stage');
+    const w = st?.clientWidth || win.innerWidth || 1024, h = st?.clientHeight || win.innerHeight || 768;
+    const maxX = Math.round(((sc - 1) * w) * 0.5 + 40), maxY = Math.round(((sc - 1) * h) * 0.5 + 40);
+    return { x: Math.max(-maxX, Math.min(maxX, Math.round(px))), y: Math.max(-maxY, Math.min(maxY, Math.round(py))) };
+  },
+  apply() {
+    const st = $('table-zoom-stage'), btn = $('btn-reset-zoom');
+    const c = this.clampPan(this.panX, this.panY, this.scale);
+    this.panX = c.x; this.panY = c.y;
+    if (st) st.style.transform = this.scale === 1 && !this.panX && !this.panY ? '' : `translate3d(${this.panX}px, ${this.panY}px, 0) scale(${this.scale.toFixed(3)})`;
+    if (btn) {
+      const zoomed = Math.abs(this.scale - 1) > 0.01;
+      btn.style.display = zoomed ? 'inline-flex' : 'none';
+      btn.innerText = `🔍 ${Math.round(this.scale * 100)}%`;
+    }
+  },
+  setScale(next, cx = null, cy = null) {
+    const prev = this.scale, sc = Math.max(this.min, Math.min(this.max, Number(next) || 1));
+    if (Math.abs(sc - 1) < 0.02) { this.scale = 1; this.panX = 0; this.panY = 0; return this.apply(); }
+    const st = $('table-zoom-stage');
+    if (st && cx !== null && cy !== null && prev > 0) {
+      const r = st.getBoundingClientRect(), ox = cx - (r.left + r.width / 2), oy = cy - (r.top + r.height / 2);
+      const ratio = sc / prev;
+      this.panX = Math.round(this.panX * ratio - ox * (ratio - 1));
+      this.panY = Math.round(this.panY * ratio - oy * (ratio - 1));
+    }
+    this.scale = sc;
+    this.apply();
+  },
+  step(delta) { this.setScale(this.scale + delta); },
+  reset() { this.scale = 1; this.panX = 0; this.panY = 0; this.apply(); },
+  init() {
+    const st = $('table-zoom-stage'); if (!st) return;
+    st.addEventListener('wheel', e => {
+      if ($('start-screen')?.style.display !== 'none') return;
+      if (e.target.closest('#table-melds-container')) return;
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 0.1 : -0.1;
+      this.setScale(this.scale + factor, e.clientX, e.clientY);
+    }, { passive: false });
+
+    st.addEventListener('touchstart', e => {
+      if (e.touches.length === 2) {
+        const [t1, t2] = e.touches;
+        this._pinchDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
+        this._pinchScale = this.scale;
+        this._pinchMidX = (t1.clientX + t2.clientX) / 2;
+        this._pinchMidY = (t1.clientY + t2.clientY) / 2;
+        this._startPanX = this.panX; this._startPanY = this.panY;
+      }
+    }, { passive: true });
+
+    st.addEventListener('touchmove', e => {
+      if (e.touches.length === 2 && this._pinchDist > 0) {
+        e.preventDefault();
+        const [t1, t2] = e.touches;
+        const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
+        const midX = (t1.clientX + t2.clientX) / 2, midY = (t1.clientY + t2.clientY) / 2;
+        this.scale = Math.max(this.min, Math.min(this.max, this._pinchScale * (dist / this._pinchDist)));
+        this.panX = this._startPanX + (midX - this._pinchMidX);
+        this.panY = this._startPanY + (midY - this._pinchMidY);
+        this.apply();
+      }
+    }, { passive: false });
+
+    st.addEventListener('touchend', e => { if (e.touches.length < 2) this._pinchDist = 0; }, { passive: true });
+    $('btn-reset-zoom')?.addEventListener('click', () => this.reset());
+  }
+};
+win.TableZoom = TableZoom;
+
+// Posicionamiento seguro y arrastre libre de diálogos para no tapar las cartas del jugador
+const ModalPositioner = {
+  clampDragPosition(left, top, cardW, cardH, vw, vh) {
+    const pad = 8;
+    const maxL = Math.max(pad, vw - cardW - pad), maxT = Math.max(pad, vh - cardH - pad);
+    return {
+      left: Math.max(pad, Math.min(maxL, Math.round(left))),
+      top: Math.max(pad, Math.min(maxT, Math.round(top)))
+    };
+  },
+  computeSafeModalPosition(cardW, cardH, vw, vh, handTop = null) {
+    const left = Math.max(8, Math.round((vw - cardW) / 2));
+    const safeBottom = handTop !== null ? handTop - 8 : vh - 16;
+    const preferredTop = Math.max(46, Math.min(Math.round((vh - cardH) * 0.25), safeBottom - cardH));
+    return this.clampDragPosition(left, Math.max(46, preferredTop), cardW, cardH, vw, vh);
+  },
+  resetCard(modalEl) {
+    const card = modalEl?.querySelector('.modal-card');
+    if (!card) return;
+    card.classList.remove('is-dragged', 'modal-peek-collapsed');
+    card.style.left = card.style.top = card.style.width = '';
+  },
+  placeAboveHand(modalEl) {
+    if (!modalEl || !engine?.partidoIniciado) return;
+    const card = modalEl.querySelector('.modal-card');
+    if (!card || card.classList.contains('is-dragged')) return;
+    const vw = win.innerWidth || 1024, vh = win.innerHeight || 768;
+    const rect = card.getBoundingClientRect();
+    const fanEl = $('player-hand-fan');
+    const handRect = fanEl ? fanEl.getBoundingClientRect() : null;
+    if (rect.width > 0 && rect.height > 0 && handRect && handRect.height > 20) {
+      const pos = this.computeSafeModalPosition(rect.width, rect.height, vw, vh, handRect.top);
+      // Si cabe arriba sin tapar las cartas o desplaza hacia zona superior segura
+      if (rect.bottom > handRect.top + 12 && pos.top < rect.top) {
+        card.style.width = `${Math.round(rect.width)}px`;
+        card.classList.add('is-dragged');
+        card.style.left = `${pos.left}px`;
+        card.style.top = `${pos.top}px`;
+      }
+    }
+  },
+  initDraggableModals() {
+    doc.querySelectorAll('.modal-overlay').forEach(ov => {
+      const card = ov.querySelector('.modal-card'), hdr = ov.querySelector('.modal-header');
+      if (!card || !hdr) return;
+      let pid = null, sx = 0, sy = 0, startL = 0, startT = 0, w = 0, h = 0;
+      hdr.addEventListener('pointerdown', e => {
+        if (e.target.closest('button')) return;
+        const r = card.getBoundingClientRect();
+        pid = e.pointerId; sx = e.clientX; sy = e.clientY;
+        startL = r.left; startT = r.top; w = r.width; h = r.height;
+        card.style.width = `${Math.round(w)}px`;
+        card.classList.add('is-dragged');
+        card.style.left = `${Math.round(startL)}px`;
+        card.style.top = `${Math.round(startT)}px`;
+        stopNext();
+        try { hdr.setPointerCapture(pid); } catch (_) {}
+      });
+      hdr.addEventListener('pointermove', e => {
+        if (pid === null || e.pointerId !== pid) return;
+        const vw = win.innerWidth || 1024, vh = win.innerHeight || 768;
+        const p = this.clampDragPosition(startL + (e.clientX - sx), startT + (e.clientY - sy), w, h, vw, vh);
+        card.style.left = `${p.left}px`; card.style.top = `${p.top}px`;
+      });
+      const end = e => {
+        if (pid === null || e.pointerId !== pid) return;
+        try { hdr.releasePointerCapture(pid); } catch (_) {}
+        pid = null;
+      };
+      hdr.addEventListener('pointerup', end);
+      hdr.addEventListener('pointercancel', end);
+    });
+  }
+};
+win.ModalPositioner = ModalPositioner;
+
 const NICKS = ['input-lobby-nombre', 'input-crear-nombre', 'input-unirse-nombre', 'cfg-nombre'];
+
+function applyFeltTheme(theme = 'verde') {
+  const valid = ['verde', 'azul', 'borgona', 'madera'].includes(theme) ? theme : 'verde';
+  doc.documentElement.dataset.felt = valid;
+  return valid;
+}
 
 function setNick(name) {
   const clean = name?.trim(); if (!clean) return;
@@ -59,24 +257,37 @@ function loadCfg() {
     const s = ls.getItem('conga_config'), cfg = engine.config;
     if (s) { const p = JSON.parse(s); Object.assign(cfg, p); if (!nick && p.nombreJugador) nick = p.nombreJugador; }
     cfg.nombreJugador = nick?.trim() || cfg.nombreJugador || 'TÚ';
+    cfg.dificultad = cfg.dificultad || 'normal';
+    cfg.tapete = applyFeltTheme(cfg.tapete || 'verde');
+    bot.setDifficulty(cfg.dificultad);
     NICKS.forEach(id => setVal(id, cfg.nombreJugador));
     setVal('cfg-limite-puntos', cfg.limitePuntos || 100);
     setVal('cfg-deck-size', cfg.deckSize || 48);
+    setVal('cfg-dificultad', cfg.dificultad);
+    setVal('cfg-tapete', cfg.tapete);
     chk('cfg-comodines', cfg.conComodines !== false);
     chk('cfg-sonido', !sound.muted);
+    setVal('cfg-volumen', Math.round((sound.volume ?? 0.85) * 100));
     chk('cfg-mostrar-puntos', cfg.mostrarPuntosCartas === true);
   } catch (_) {}
 }
 
 function saveCfg() {
   try {
-    const n = $('cfg-nombre')?.value.trim() || 'TÚ', cfg = {
+    const n = $('cfg-nombre')?.value.trim() || 'TÚ';
+    const dif = $('cfg-dificultad')?.value || 'normal';
+    const tap = applyFeltTheme($('cfg-tapete')?.value || 'verde');
+    const vol = parseInt($('cfg-volumen')?.value);
+    const cfg = {
       nombreJugador: n, limitePuntos: parseInt($('cfg-limite-puntos')?.value) || 100,
       deckSize: parseInt($('cfg-deck-size')?.value) || 48, conComodines: $('cfg-comodines')?.checked !== false,
-      mostrarPuntosCartas: Boolean($('cfg-mostrar-puntos')?.checked)
+      mostrarPuntosCartas: Boolean($('cfg-mostrar-puntos')?.checked),
+      dificultad: dif, tapete: tap
     };
     setNick(n); Object.assign(engine.config, cfg);
+    bot.setDifficulty(dif);
     sound.setMuted($('cfg-sonido')?.checked === false);
+    if (Number.isFinite(vol)) sound.setVolume(vol / 100);
     ls.setItem('conga_config', JSON.stringify(cfg));
     cerrarModal('modal-config');
     if (engine.players[miSeat]) engine.players[miSeat].name = n;
@@ -88,7 +299,10 @@ const setSalir = m => { setVis($('btn-salir'), m, 'block'); setVis($('h-btn-sali
 
 window.iniciarSolo = function (n = 2) {
   modoJuego = 'singleplayer'; miSeat = 0; miRol = 'creador'; selIdx = null;
+  statsRoundRecorded = -1; statsMatchRecorded = -1; reengancheUsadoEnPartido = false;
+  clearSyncPending(); TableZoom.reset();
   stopNext(); showEl($('start-screen'), 'none'); setSalir(true);
+  bot.setDifficulty(engine.config.dificultad || 'normal');
   engine.configurarPartida(n); playSnd('shuffle'); CM()?.habilitarChat(false);
   renderJuego(); botTurn();
 };
@@ -96,10 +310,11 @@ window.iniciarSolo = function (n = 2) {
 function salirAlLobby() {
   if (modoJuego === 'multiplayer') FM()?.desconectar();
   if (CM()) { CM().habilitarChat(false); CM().limpiarMensajes(); }
+  clearSyncPending(); TableZoom.reset();
   stopNext(); botBusy = engine.partidoIniciado = false; selIdx = null;
   modoJuego = 'singleplayer'; miSeat = 0; miRol = 'creador';
   showEl($('start-screen'), 'flex'); setSalir(false); showEl($('room-code-tag'), 'none');
-  doc.querySelectorAll('.modal-overlay').forEach(m => { m.style.display = 'none'; });
+  doc.querySelectorAll('.modal-overlay').forEach(m => { ModalPositioner.resetCard(m); m.style.display = 'none'; });
 }
 
 async function botTurn() {
@@ -164,16 +379,49 @@ function scaleUI() {
   VARS.forEach((k, i) => st.setProperty(k, i < 9 ? `${v[i]}px` : v[i]));
 }
 
-function meldBox(title, cards, chk = false) {
+function showCardInspect(carta, statusTxt, x, y) {
+  if (!carta) return;
+  let tip = $('card-inspect-tooltip');
+  if (!tip) { tip = mk('div', '', ''); tip.id = 'card-inspect-tooltip'; doc.body.appendChild(tip); }
+  const nombre = typeof carta.getNombreCriollo === 'function' ? carta.getNombreCriollo() : `${carta.valor} de ${carta.palo}`;
+  const pts = typeof carta.getPuntosSueltos === 'function' ? carta.getPuntosSueltos() : 0;
+  tip.innerHTML = `<strong style="color:var(--gold)">${esc(nombre)}</strong><br><span>Valor suelto: <b>${pts} pts</b></span><br><span style="color:#aaa">${esc(statusTxt)}</span>`;
+  tip.style.display = 'block';
+  const vw = win.innerWidth || 1024, vh = win.innerHeight || 768;
+  tip.style.left = `${Math.max(8, Math.min(vw - 230, x + 10))}px`;
+  tip.style.top = `${Math.max(8, Math.min(vh - 90, y - 70))}px`;
+  playSnd('inspect');
+  clearTimeout(tip._t);
+  tip._t = setTimeout(() => { tip.style.display = 'none'; }, 2400);
+}
+
+function meldBox(title, cards, chkAcom = false) {
   const b = mk('div', 'meld-group-box'), r = mk('div', 'meld-cards-row');
   cards.forEach(c => {
-    const ac = chk && engine.cartasAcomodadas?.some(a => a.carta?.id === c.id), m = mk('div', `meld-card-mini${ac ? ' card-acomodada' : ''}`);
+    const ac = chkAcom && engine.cartasAcomodadas?.some(a => a.carta?.id === c.id), m = mk('div', `meld-card-mini${ac ? ' card-acomodada' : ''}`);
     m.style.backgroundImage = `url("${cUrl(c)}")`;
-    m.title = `${c.valor} de ${c.palo}${ac ? ' (Colocada)' : ''}`;
+    m.title = `${c.getNombreCriollo?.() || `${c.valor} de ${c.palo}`}${ac ? ' (Colocada)' : ''}`;
+    m.addEventListener('contextmenu', e => { e.preventDefault(); showCardInspect(c, ac ? 'Carta acomodada en mesa' : title, e.clientX, e.clientY); });
     r.appendChild(m);
   });
   b.append(mk('div', 'meld-group-title', title), r);
   return b;
+}
+
+function renderPozoPopover() {
+  const pill = $('pozo-count-pill'), pop = $('pozo-history-popover'), cardsBox = $('pozo-history-cards');
+  const len = engine?.discardPile?.length || 0;
+  if (pill) {
+    pill.style.display = len > 0 ? 'inline-block' : 'none';
+    pill.innerText = `♻️ ${len}`;
+  }
+  if (pop && cardsBox) {
+    if (!len) { pop.style.display = 'none'; return; }
+    const recent = engine.discardPile.slice(-3);
+    cardsBox.innerHTML = recent.map((c, idx) =>
+      `<div class="pozo-hist-mini" title="${esc(c.getNombreCriollo?.() || '')}${idx === recent.length - 1 ? ' (Tope)' : ''}" style="background-image:url('${cUrl(c)}')"></div>`
+    ).join('');
+  }
 }
 
 function renderJuego() {
@@ -185,6 +433,10 @@ function renderJuego() {
 
   const myP = E.players[miSeat], myTurn = E.turnoSeat === miSeat && myP && !myP.eliminado;
   const isAc = (f === 'acomodo' || f === 'fin_ronda') && E.corteInfo, rev = f === 'acomodo' || f === 'fin_ronda';
+  const manoActual = E.players[E.manoSeat]?.eliminado ? E._siguienteActivo(E.manoSeat) : E.manoSeat;
+
+  const myManoEl = $('my-mano-badge');
+  if (myManoEl) myManoEl.style.display = manoActual === miSeat ? 'inline-flex' : 'none';
 
   const opp = $('opponents-area');
   if (opp) {
@@ -194,7 +446,8 @@ function renderJuego() {
         const tf = fanTf(i, p.hand.length, 5, 1.5), c = p.hand[i];
         mini += (rev && c) ? `<div class="mini-card-front" style="background-image:url('${cUrl(c)}');transform:${tf};"></div>` : `<div class="mini-card-back" style="transform:${tf};"></div>`;
       }
-      return `<div class="opponent-badge${E.turnoSeat === p.seat ? ' active-turn' : ''}"><div class="opponent-name">${esc(oppName(p))}${p.eliminado ? ' 💀' : ''}</div><div class="opponent-score">${p.puntosAcumulados} pts</div><div class="opponent-cards-mini">${mini}</div></div>`;
+      const manoPill = manoActual === p.seat ? '<span class="mano-pill" title="Es mano en esta ronda">✋ MANO</span>' : '';
+      return `<div class="opponent-badge${E.turnoSeat === p.seat ? ' active-turn' : ''}"><div class="opponent-name">${esc(oppName(p))}${p.eliminado ? ' 💀' : ''}${manoPill}</div><div class="opponent-score">${p.puntosAcumulados} pts</div><div class="opponent-cards-mini">${mini}</div></div>`;
     }).join('');
   }
 
@@ -208,6 +461,7 @@ function renderJuego() {
     Object.assign(disc.style, { backgroundImage: top ? `url("${cUrl(top)}")` : 'none', opacity: top ? '1' : '0.25', border: top ? '2px solid #fff6' : '2px dashed #fff5' });
     disc.classList.toggle('highlight-draw', Boolean(drawMe && top));
   }
+  renderPozoPopover();
 
   const tArea = $('table-melds-area');
   if (tArea) {
@@ -215,7 +469,7 @@ function renderJuego() {
     if (isAc) {
       const c = E.corteInfo, suf = c.cortadorSeat === miSeat ? 'Tuyo' : `de ${cutLbl(c)}`, cont = $('table-melds-container');
       setTxt('table-melds-title', c.esCongaLimpia ? `🏆 ¡CONGA LIMPIA ${suf}!` : (c.esCongaConComodin ? `🔥 ¡CONGA ${suf}!` : (c.esCorteCero ? `⭐ ¡Corte 0 ${suf}!` : `✂️ Corte ${suf} (${c.puntosSueltos}p)`)));
-      setTxt('table-melds-pts', c.esCongaLimpia ? 'GANADO' : (c.esCongaConComodin ? '-25 Pts' : (c.esCorteCero ? '-10 Pts' : (c.permiteAcomodo ? (f === 'acomodo' ? (c.cortadorSeat === miSeat ? 'Esperando...' : '👉 ¡Coloca!') : 'Fin') : '')))); // Fix CE-9
+      setTxt('table-melds-pts', c.esCongaLimpia ? 'GANADO' : (c.esCongaConComodin ? '-25 Pts' : (c.esCorteCero ? '-10 Pts' : (c.permiteAcomodo ? (f === 'acomodo' ? (c.cortadorSeat === miSeat ? 'Esperando...' : '👉 ¡Coloca!') : 'Fin') : ''))));
       if (cont) {
         cont.innerHTML = '';
         (c.melds || []).forEach((m, i) => cont.appendChild(meldBox(`Juego #${i + 1}`, m, true)));
@@ -268,10 +522,14 @@ function renderJuego() {
       const el = mk('div', 'hand-card' + (selIdx === idx ? ' selected-card' : ''));
       el.style.backgroundImage = `url("${cUrl(carta)}")`;
       el.dataset.index = idx; el.style.transform = fanTf(idx, tot, aS, yS); el.style.marginLeft = idx > 0 ? `${ov}px` : '0px';
+      const lig = melded.has(carta.id);
       if (E.config.mostrarPuntosCartas && f !== 'acomodo') {
-        const lig = melded.has(carta.id);
         el.appendChild(mk('div', `card-meld-badge ${lig ? 'badge-ligada' : 'badge-suelta'}`, lig ? 'LIGADA' : `${carta.getPuntosSueltos?.() ?? 0}p`));
       }
+      el.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        showCardInspect(carta, lig ? 'Ligada en juego propio' : 'Carta suelta en mano', e.clientX, e.clientY);
+      });
       if (f === 'acomodo' && E.corteInfo?.permiteAcomodo && miSeat !== E.corteInfo.cortadorSeat && E.puedeColocarCarta(miSeat, carta.id)) {
         el.classList.add('card-placeable'); el.appendChild(mk('div', 'badge-colocar', '➕ COLOCAR'));
         el.addEventListener('click', e => { e.stopPropagation(); sendOrLocal('colocar_carta', { cartaId: carta.id }, () => { if (E.colocarCarta(miSeat, carta.id)) playSnd('card-deal'); }); });
@@ -309,6 +567,7 @@ function renderJuego() {
     }
   }
 }
+win.renderJuego = renderJuego;
 
 function actualizarVolumenMazo(cnt, hi = false) {
   const el = $('deck-pile-element'); if (!el) return;
@@ -324,7 +583,7 @@ function actualizarVolumenMazo(cnt, hi = false) {
   sh.push(`${(edges * step + 4).toFixed(1)}px ${(edges * step + 6).toFixed(1)}px ${Math.min(18, 6 + edges).toFixed(1)}px #000a`);
   el.style.boxShadow = sh.join(', ');
 }
-window.actualizarVolumenMazo = actualizarVolumenMazo;
+win.actualizarVolumenMazo = actualizarVolumenMazo;
 
 const selCard = idx => { if (canDisc()) { selIdx = selIdx === idx ? null : idx; renderJuego(); } };
 const trigDiscard = idx => { tapTrack = { id: null, ts: 0 }; selIdx = idx; execDiscard(); };
@@ -338,17 +597,20 @@ function habilitarArrastreReorden(dom, idx, hand, cont) {
   on(dom, 'pointerdown', e => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     sx = e.clientX; sy = e.clientY; drag = moved = false; slot = idx; pid = e.pointerId;
+    const z = TableZoom.scale || 1;
     sibs = Array.from(cont.children).filter(el => el.classList.contains('hand-card'));
     ctrs = sibs.map(el => { const r = el.getBoundingClientRect(); return r.left + r.width / 2; });
-    if (ctrs.length > 1) shift = Math.abs(ctrs[1] - ctrs[0]) || 60;
+    if (ctrs.length > 1) shift = (Math.abs(ctrs[1] - ctrs[0]) / z) || 60;
     dRect = dCont()?.getBoundingClientRect() || null;
     try { dom.setPointerCapture(e.pointerId); } catch (_) {}
   });
 
   on(dom, 'pointermove', e => {
     if (pid === null || e.pointerId !== pid) return;
-    const dx = e.clientX - sx, dy = e.clientY - sy;
-    if (!drag && Math.hypot(dx, dy) >= 7) { drag = moved = true; dom.classList.add('is-dragging'); navigator.vibrate?.(10); }
+    const z = TableZoom.scale || 1;
+    const rawDx = e.clientX - sx, rawDy = e.clientY - sy;
+    const dx = rawDx / z, dy = rawDy / z;
+    if (!drag && Math.hypot(rawDx, rawDy) >= 7) { drag = moved = true; dom.classList.add('is-dragging'); navigator.vibrate?.(10); }
     if (!drag) return;
     dom.style.transform = `translate3d(${dx}px, ${dy - 14}px, 0) scale(1.12) rotate(${dx * 0.04}deg)`;
     const drop = (inDrop(e.clientX, e.clientY) || dy < -65) && canDisc();
@@ -357,7 +619,7 @@ function habilitarArrastreReorden(dom, idx, hand, cont) {
     if (drop) sibs.forEach((s, i) => { if (i !== idx) s.style.transform = fanTf(i, tot, aS, yS); });
     else {
       let near = idx, minD = Infinity;
-      ctrs.forEach((cx, i) => { const d = Math.abs((ctrs[idx] || 0) + dx - cx); if (d < minD) { minD = d; near = i; } });
+      ctrs.forEach((cx, i) => { const d = Math.abs((ctrs[idx] || 0) + rawDx - cx); if (d < minD) { minD = d; near = i; } });
       if (near !== slot) {
         slot = near;
         sibs.forEach((s, i) => {
@@ -374,7 +636,7 @@ function habilitarArrastreReorden(dom, idx, hand, cont) {
     try { dom.releasePointerCapture(e.pointerId); } catch (_) {}
     pid = null; dCont()?.classList.remove('highlight-drop-target');
     if (!drag) return;
-    const dy = e.clientY - sy; reset();
+    const z = TableZoom.scale || 1, dy = (e.clientY - sy) / z; reset();
     if (canDisc() && (inDrop(e.clientX, e.clientY) || dy < -60)) { selIdx = idx; execDiscard(); }
     else if (slot !== idx && slot >= 0 && slot < hand.length) {
       const [mv] = hand.splice(idx, 1); hand.splice(slot, 0, mv);
@@ -390,6 +652,7 @@ function habilitarArrastreReorden(dom, idx, hand, cont) {
     if (moved) { moved = false; e.preventDefault(); return e.stopPropagation(); }
     e.stopPropagation();
     const card = hand[idx], now = Date.now();
+    if (e.altKey && card) return showCardInspect(card, 'Carta en tu mano', e.clientX, e.clientY);
     if (card && tapTrack.id === card.id && (now - tapTrack.ts) < 380 && canDisc()) return trigDiscard(idx);
     tapTrack = { id: card ? card.id : null, ts: now }; selCard(idx);
   });
@@ -410,19 +673,66 @@ function drawDiscardUI() { if (canDraw() && engine.discardPile.length) sendOrLoc
 function execDiscard() {
   if (!canDisc()) return;
   const hand = me()?.hand;
-  if (selIdx === null || selIdx < 0 || !hand || selIdx >= hand.length) return alert("Selecciona una carta primero.");
-  if (engine.origenRobo === 'pozo' && engine.cartaRobada && hand[selIdx]?.id === engine.cartaRobada.id) return alert("No puedes tirar la misma carta robada del pozo.");
+  if (selIdx === null || selIdx < 0 || !hand || selIdx >= hand.length) return showToast("Seleccioná una carta primero.");
+  if (engine.origenRobo === 'pozo' && engine.cartaRobada && hand[selIdx]?.id === engine.cartaRobada.id) return showToast("No podés tirar la misma carta recién alzada del pozo.");
   const idx = selIdx; selIdx = null; tapTrack = { id: null, ts: 0 };
   if (isGuest()) return sendAct('descartar', { cardIndex: idx });
   engine.descartarCarta(miSeat, idx); playSnd('card-discard'); syncUI(); botTurn();
 }
 const confirmCutUI = () => { if (engine?.fase === 'acomodo') (isGuest() ? sendAct('confirmar_corte') : endCutUI()); };
 
+function openStatsModal() {
+  const sum = SM()?.getSummary?.();
+  const kpi = $('stats-kpi-container'), grid = $('stats-achievements-grid');
+  if (sum && kpi) {
+    kpi.innerHTML = [
+      ['Partidas', sum.partidasJugadas], ['Victorias', `${sum.victorias} (${sum.winRate}%)`], ['Mejor Racha', `🔥 ${sum.mejorRacha}`],
+      ['Cortes 0 (-10)', sum.cortesEnCero], ['Congas (-25/👑)', sum.congasConComodin + sum.congasLimpias], ['Contragolpes', sum.castigosProvocados]
+    ].map(([l, v]) => `<div class="stats-kpi"><strong>${esc(v)}</strong><span>${esc(l)}</span></div>`).join('');
+  }
+  if (sum && grid) {
+    grid.innerHTML = sum.achievements.map(a =>
+      `<div class="ach-item${a.unlocked ? ' unlocked' : ''}"><div class="ach-item-icon">${a.icon}</div><div><div class="ach-item-title">${esc(a.title)}</div><div class="ach-item-desc">${esc(a.desc)}</div></div></div>`
+    ).join('');
+  }
+  abrirModal('modal-stats');
+}
+
+async function compartirSalaOnline() {
+  const code = FM()?.getCodigoSala?.() || $('sala-codigo-display')?.innerText?.trim();
+  if (!code) return;
+  const url = `https://conga.servicioti.com.uy/?sala=${encodeURIComponent(code)}`;
+  const text = `¡Jugate una Conga Uruguaya conmigo! Código: ${code}`;
+  try {
+    if (navigator.share) { await navigator.share({ title: 'Conga Uruguaya Online', text, url }); return; }
+  } catch (_) {}
+  try {
+    await navigator.clipboard.writeText(`${text} — ${url}`);
+    showToast(`📋 Enlace y código ${code} copiados`);
+  } catch (_) {
+    showToast(`Código de sala: ${code}`);
+  }
+}
+
 [['btn-robar-mazo', drawDeckUI], ['stock-pile-container', drawDeckUI], ['btn-robar-pozo', drawDiscardUI], ['btn-descartar', execDiscard],
  ['btn-confirmar-corte', confirmCutUI], ['turn-status-banner', confirmCutUI], ['btn-ver-resultados-mesa', confirmCutUI], ['btn-header-siguiente-mano', nextRound],
  ['btn-siguiente-mano', nextRound], ['btn-cerrar-fin-ronda', nextRound], ['btn-salir', salirAlLobby], ['btn-guardar-config', saveCfg],
  ['btn-reglamento', () => abrirModal('modal-reglamento')], ['btn-ver-reglamento-lobby', () => abrirModal('modal-reglamento')],
  ['btn-guia', () => abrirModal('modal-guia')], ['btn-config', () => abrirModal('modal-config')],
+ ['btn-stats', openStatsModal], ['btn-stats-lobby', openStatsModal], ['btn-compartir-sala', compartirSalaOnline],
+ ['btn-reset-stats', () => { SM()?.reset?.(); openStatsModal(); showToast('Estadísticas reiniciadas'); }],
+ ['btn-peek-fin-ronda', e => {
+   e.stopPropagation();
+   const card = $('modal-fin-ronda')?.querySelector('.modal-card');
+   if (!card) return;
+   const col = card.classList.toggle('modal-peek-collapsed');
+   e.currentTarget.innerText = col ? '📊 Ver Puntajes' : '👁️ Ver Mesa';
+ }],
+ ['pozo-count-pill', e => {
+   e.stopPropagation();
+   const pop = $('pozo-history-popover');
+   if (pop) pop.style.display = pop.style.display === 'flex' ? 'none' : 'flex';
+ }],
  ['btn-start-1v1', () => win.iniciarSolo(2)], ['btn-start-4p', () => win.iniciarSolo(4)],
  ['discard-pile-container', () => { if (canDraw()) drawDiscardUI(); else if (canDisc() && selIdx !== null) execDiscard(); }],
  ['btn-acomodar-todas', () => { if (engine?.fase === 'acomodo') sendOrLocal('acomodar_todas', {}, () => { if (engine.acomodarTodasDelJugador(miSeat) > 0) playSnd('card-deal'); }); }],
@@ -430,12 +740,17 @@ const confirmCutUI = () => { if (engine?.fase === 'acomodo') (isGuest() ? sendAc
  ['btn-cortar', () => {
    if (!canDisc()) return;
    const h = me()?.hand;
-   if (selIdx === null || selIdx < 0 || !h || selIdx >= h.length) return alert("Selecciona la carta para cortar.");
-   if (!engine.puedeCortar(miSeat, selIdx)) return alert("Necesitas <= 5 pts sueltos o Conga.");
+   if (selIdx === null || selIdx < 0 || !h || selIdx >= h.length) return showToast("Seleccioná la carta para cortar.");
+   if (!engine.puedeCortar(miSeat, selIdx)) return showToast("Necesitás <= 5 pts sueltos o Conga para cortar.");
    const idx = selIdx; selIdx = null; tapTrack = { id: null, ts: 0 };
    if (isGuest()) sendAct('cortar', { cardIndex: idx }); else iniciarFaseAcomodoUI(miSeat, idx);
  }]
 ].forEach(([id, fn]) => on($(id), 'click', fn));
+
+on(doc, 'pointerdown', e => {
+  const pop = $('pozo-history-popover');
+  if (pop?.style.display === 'flex' && !pop.contains(e.target) && e.target.id !== 'pozo-count-pill') pop.style.display = 'none';
+});
 
 function iniciarFaseAcomodoUI(cSeat, cardIdx) {
   const info = engine?.partidoIniciado ? engine.iniciarCorte(cSeat, cardIdx) : null;
@@ -444,15 +759,51 @@ function iniciarFaseAcomodoUI(cSeat, cardIdx) {
   if (info.permiteAcomodo) engine.players.forEach(p => { if (p.isBot && p.seat !== cSeat && !p.eliminado) engine.acomodarTodasDelJugador(p.seat); });
   syncUI();
 }
+win.iniciarFaseAcomodoUI = iniciarFaseAcomodoUI;
+
 function endCutUI() {
   if (!engine || (!engine.finalizarCorte() && engine.fase !== 'fin_ronda')) return;
   syncUI(); showEndModal();
 }
 const strip = cards => cards.map(c => `<div class="meld-card-mini rd-mini" style="background-image:url('${cUrl(c)}')"></div>`).join('');
 
+function recordStatsIfNeeded() {
+  const E = engine, res = E?.resultadoRonda, sm = SM();
+  if (!sm || !res) return;
+  const roundKey = `${E.partidaToken}_${res.ronda}`;
+  const newly = [];
+  if (statsRoundRecorded !== roundKey) {
+    statsRoundRecorded = roundKey;
+    const myDet = res.detalles?.find(d => d.seat === miSeat);
+    const ganeAlCortador = Boolean(res.pasaronAlCortador && res.cortadorSeat !== miSeat && myDet && myDet.puntosRonda === 0);
+    const colocadas = (E.cartasAcomodadas || []).filter(a => a.fromSeat === miSeat).length;
+    newly.push(...sm.registrarRonda({
+      miSeat, cortadorSeat: res.cortadorSeat, esCongaLimpia: res.esCongaLimpia,
+      esCongaConComodin: res.esCongaConComodin, esCorteCero: res.esCorteCero,
+      pasaronAlCortador: res.pasaronAlCortador, ganeAlCortador, cartasColocadasMias: colocadas
+    }));
+  }
+  if (E.partidoFinalizado && !E.puedeReenganchar(miSeat) && statsMatchRecorded !== E.partidaToken) {
+    statsMatchRecorded = E.partidaToken;
+    const modoKey = modoJuego === 'multiplayer' ? 'online' : (E.numJugadores >= 4 ? 'solo4' : 'solo2');
+    newly.push(...sm.registrarFinPartido({
+      gane: E.ganadorPartido === miSeat, modo: modoKey,
+      habiaReenganchado: reengancheUsadoEnPartido, fueCongaLimpia: Boolean(res.esCongaLimpia && res.cortadorSeat === miSeat)
+    }));
+  }
+  if (newly.length) showAchievementQueue(newly);
+}
+
 function showEndModal() {
   const E = engine, res = E.resultadoRonda; if (!res) return;
   const modal = $('modal-fin-ronda'), body = $('fin-ronda-body'), canR = E.puedeReenganchar(miSeat);
+  const wasOpen = modal?.style.display === 'flex';
+  if (!wasOpen) {
+    const peekBtn = $('btn-peek-fin-ronda');
+    if (peekBtn) peekBtn.innerText = '👁️ Ver Mesa';
+    modal?.querySelector('.modal-card')?.classList.remove('modal-peek-collapsed');
+  }
+
   if (res.victoriaDirecta) { setTxt('fin-ronda-title', "🏆 ¡CONGA LIMPIA! PARTIDO GANADO 🏆"); playSnd('win'); }
   else if (res.mazoAgotado) setTxt('fin-ronda-title', "📦 Mazo agotado");
   else {
@@ -473,11 +824,23 @@ function showEndModal() {
     if (canR) {
       const maxP = Math.max(...E.players.filter(x => !x.eliminado).map(x => x.puntosAcumulados));
       btnR.innerText = `🔄 Reengancharse (${maxP} pts)`; btnR.style.display = 'flex';
-      btnR.onclick = () => { E.reenganchar(miSeat); playSnd('card-deal'); btnR.style.display = 'none'; showEndModal(); renderJuego(); };
+      // Fix CE-18: Sincronizar reenganche tanto en local como en multijugador
+      btnR.onclick = () => {
+        reengancheUsadoEnPartido = true;
+        SM()?.registrarReenganche?.();
+        if (isGuest()) { E.reenganchar(miSeat); sendAct('reenganchar'); }
+        else { E.reenganchar(miSeat); syncMP(); }
+        playSnd('card-deal'); btnR.style.display = 'none'; showEndModal(); renderJuego();
+      };
     } else btnR.style.display = 'none';
   }
   if (E.partidoFinalizado && !canR) html += `<div class="rd-win">🎉 ¡${esc(E.players[E.ganadorPartido]?.name || 'GANADOR')} CAMPEÓN! 🎉</div>`;
-  body.innerHTML = html; modal.style.display = 'flex'; modal.onpointerdown = modal.onwheel = stopNext;
+  body.innerHTML = html;
+  modal.classList.toggle('modal-non-blocking', Boolean(E.partidoIniciado));
+  modal.style.display = 'flex';
+  if (!wasOpen) ModalPositioner.placeAboveHand(modal);
+  modal.onpointerdown = modal.onwheel = stopNext;
+  recordStatsIfNeeded();
   if (!E.partidoFinalizado && !canR) startNext();
 }
 
@@ -493,7 +856,14 @@ function nextRound() {
   showEl($('table-melds-area'), 'none'); engine.iniciarRonda(); playSnd('shuffle'); syncMP(); renderJuego(); botTurn();
 }
 
-const abrirModal = id => showEl($(id), 'flex'), cerrarModal = id => showEl($(id), 'none');
+const abrirModal = id => {
+  const m = $(id); if (!m) return;
+  ModalPositioner.resetCard(m);
+  m.classList.toggle('modal-non-blocking', Boolean(engine?.partidoIniciado && id !== 'modal-sala'));
+  showEl(m, 'flex');
+  if (engine?.partidoIniciado && (id === 'modal-marcador' || id === 'modal-guia')) ModalPositioner.placeAboveHand(m);
+};
+const cerrarModal = id => { const m = $(id); if (m) { ModalPositioner.resetCard(m); showEl(m, 'none'); } };
 doc.querySelectorAll('.modal-close-btn,[data-close]').forEach(b => on(b, 'click', () => cerrarModal(b.dataset.close || b.closest('.modal-overlay').id)));
 doc.querySelectorAll('.modal-overlay').forEach(ov => on(ov, 'click', e => { if (e.target === ov && ov.id !== 'modal-fin-ronda' && ov.id !== 'modal-sala') cerrarModal(ov.id); }));
 
@@ -505,7 +875,7 @@ on($('btn-menu-hamburguesa'), 'click', e => {
   if (!open) showEl($('h-btn-salir'), $('btn-salir')?.style.display === 'none' ? 'none' : 'flex');
 });
 on(doc, 'click', e => { if (!$('mobile-menu-container')?.contains(e.target)) cerrarMenuHamburguesa(); });
-['marcador', 'guia', 'reglamento', 'config', 'salir'].forEach(k => on($(`h-btn-${k}`), 'click', () => { cerrarMenuHamburguesa(); $(`btn-${k}`)?.click(); }));
+['marcador', 'stats', 'guia', 'reglamento', 'config', 'salir'].forEach(k => on($(`h-btn-${k}`), 'click', () => { cerrarMenuHamburguesa(); $(`btn-${k}`)?.click(); }));
 
 on($('btn-marcador'), 'click', () => {
   const tb = $('marcador-tbody'), E = engine;
@@ -522,10 +892,17 @@ function onRemoteAct(a) {
   const E = engine, f = E?.fase, s = a?.seat, p = a?.payload;
   if (miRol !== 'creador' || !a?.tipo || s === miSeat) return;
   const key = a._key || `${s}_${a.tipo}_${a.ts}`;
-  if (seenKeys.has(key)) return; // Fix CE-15
+  if (seenKeys.has(key)) return;
   seenKeys.add(key); if (seenKeys.size > 200) seenKeys.delete(seenKeys.values().next().value);
+  if (a.tipo === 'reenganchar' && f === 'fin_ronda') {
+    if (E.reenganchar(s)) { playSnd('card-deal'); syncMP(); renderJuego(); showEndModal(); }
+    return;
+  }
   if (f !== 'acomodo' && s !== E.turnoSeat) return;
-  if (a.tipo === 'robar_mazo' && f === 'robar') { E.robarMazo(s); playSnd('card-draw'); }
+  if (a.tipo === 'robar_mazo' && f === 'robar') {
+    E.robarMazo(s); playSnd('card-draw');
+    if (E.fase === 'fin_ronda') { syncMP(); renderJuego(); return showEndModal(); }
+  }
   else if (a.tipo === 'robar_pozo' && f === 'robar') { E.robarPozo(s); playSnd('card-draw'); }
   else if (a.tipo === 'descartar' && f === 'descartar' && typeof p?.cardIndex === 'number') { E.descartarCarta(s, p.cardIndex); playSnd('card-discard'); syncMP(); renderJuego(); return botTurn(); }
   else if (a.tipo === 'cortar' && f === 'descartar' && typeof p?.cardIndex === 'number') return iniciarFaseAcomodoUI(s, p.cardIndex);
@@ -538,9 +915,12 @@ function onRemoteAct(a) {
 
 function aplicarEstadoJuegoRemoto(st) {
   if (!st) return;
+  clearSyncPending();
   const E = engine || (engine = new CongaEngine()), ci = st.corteInfo;
   Object.assign(E, {
-    partidoIniciado: true, rondaActual: st.rondaActual, turnoSeat: st.turnoSeat, fase: st.fase,
+    partidoIniciado: true, rondaActual: st.rondaActual,
+    manoSeat: typeof st.manoSeat === 'number' ? st.manoSeat : (E.manoSeat || 0),
+    turnoSeat: st.turnoSeat, fase: st.fase,
     ultimoCortador: st.ultimoCortador, partidoFinalizado: !!st.partidoFinalizado, ganadorPartido: st.ganadorPartido,
     corteInfo: ci ? { ...ci, melds: mapMM(ci.melds), unmelded: mapM(ci.unmelded), cartaDescarte: ci.cartaDescarte ? mapCard(ci.cartaDescarte) : null } : null,
     cartasAcomodadas: Array.isArray(st.cartasAcomodadas) ? st.cartasAcomodadas.map(a => ({ ...a, carta: a.carta ? mapCard(a.carta) : null })) : [],
@@ -548,19 +928,26 @@ function aplicarEstadoJuegoRemoto(st) {
   });
   if (typeof st.deckCount === 'number') E.deck = Array.from({ length: st.deckCount }, (_, i) => new Carta(1, 'Espada', false, `deck_${i}`));
   if (Array.isArray(st.players)) {
-    E.numJugadores = st.players.length; // Fix CE-7
+    E.numJugadores = st.players.length;
     E.players = st.players.map(pd => Object.assign(new Jugador(pd.seat, pd.name, pd.isBot), {
       puntosAcumulados: pd.puntosAcumulados || 0, eliminado: !!pd.eliminado, reenganches: pd.reenganches || 0,
-      puntosSueltos: pd.puntosSueltos || 0, hand: mapM(pd.hand), melds: mapMM(pd.melds), unmelded: mapM(pd.unmelded)
+      puntosSueltos: pd.puntosSueltos || 0,
+      hand: Array.isArray(pd.hand) ? mapM(pd.hand) : Array.from({ length: pd.cardCount || 0 }, (_, i) => new Carta(0, '', false, `hid_${pd.seat}_${i}`)),
+      melds: mapMM(pd.melds), unmelded: mapM(pd.unmelded)
     }));
   }
   const inH = new Set(); E.players.forEach(p => p?.hand?.forEach(c => c?.id && inH.add(c.id)));
   if (E.discardPile.length) E.discardPile = E.discardPile.filter(c => c && !inH.has(c.id));
-  if (st.resultadoRonda) { E.resultadoRonda = st.resultadoRonda; if ($('modal-fin-ronda')?.style.display !== 'flex') showEndModal(); }
+  if (st.resultadoRonda) {
+    const prevKey = E.resultadoRonda ? `${E.resultadoRonda.ronda}_${JSON.stringify(E.resultadoRonda.detalles || [])}` : null;
+    E.resultadoRonda = st.resultadoRonda;
+    const newKey = `${st.resultadoRonda.ronda}_${JSON.stringify(st.resultadoRonda.detalles || [])}`;
+    if ($('modal-fin-ronda')?.style.display !== 'flex' || prevKey !== newKey) showEndModal();
+  }
   else cerrarModal('modal-fin-ronda');
   renderJuego();
 }
-window.aplicarEstadoJuegoRemoto = aplicarEstadoJuegoRemoto;
+win.aplicarEstadoJuegoRemoto = aplicarEstadoJuegoRemoto;
 
 function openRoomModal(mode, code = '') {
   const c = mode === 'crear'; setTxt('modal-sala-title', c ? '🌐 Crear Sala Online' : '🔑 Unirse a Sala Online');
@@ -573,6 +960,7 @@ function openRoomModal(mode, code = '') {
 
 function enterRoomWait(code, seat, isHost) {
   miSeat = seat; miRol = isHost ? 'creador' : 'invitado'; modoJuego = 'multiplayer';
+  statsRoundRecorded = -1; statsMatchRecorded = -1; reengancheUsadoEnPartido = false;
   setTxt('modal-sala-title', '🌐 Sala de Espera');
   ['form-crear-sala', 'form-unirse-sala'].forEach(id => showEl($(id), 'none'));
   showEl($('info-sala-espera'), 'block');
@@ -582,18 +970,18 @@ function enterRoomWait(code, seat, isHost) {
     if ($('sala-lista-jugadores') && s.jugadores) $('sala-lista-jugadores').innerHTML = s.jugadores.map(j => `<div class="sala-ply">👤 ${esc(j.name)}</div>`).join('');
     const en = Boolean(s.jugadores?.length >= 2); CM()?.habilitarChat(en, code);
     if (!isHost && s.estado === 'jugando' && s.estadoJuego) { cerrarModal('modal-sala'); showEl($('start-screen'), 'none'); setSalir(true); CM()?.habilitarChat(en, code); aplicarEstadoJuegoRemoto(s.estadoJuego); }
-    else if (!isHost && s.estado === 'finalizado') { alert("Sala cerrada."); salirAlLobby(); }
+    else if (!isHost && s.estado === 'finalizado') { showToast("La sala fue cerrada por el anfitrión."); salirAlLobby(); }
   }, isHost ? onRemoteAct : undefined);
 }
 
 const getNick = (id, fb) => { const v = $(id)?.value.trim() || ''; return (v && v.toUpperCase() !== 'TÚ') ? v : (engine.config.nombreJugador?.toUpperCase() !== 'TÚ' ? engine.config.nombreJugador : fb); };
-const errMsg = e => alert("Error: " + e.message);
-on($('btn-crear-online'), 'click', () => FM()?.isAvailable() ? openRoomModal('crear') : alert("Firebase off."));
+const errMsg = e => showToast("Error: " + e.message, 3200);
+on($('btn-crear-online'), 'click', () => FM()?.isAvailable() ? openRoomModal('crear') : showToast("Modo online no disponible sin conexión."));
 on($('btn-unirse-online'), 'click', () => openRoomModal('unirse', ''));
 win.unirseDesdeListaPublica = c => openRoomModal('unirse', c);
 
 on($('btn-confirmar-crear'), 'click', async () => {
-  const fm = FM(); if (!fm?.isAvailable()) return alert("Firebase off.");
+  const fm = FM(); if (!fm?.isAvailable()) return showToast("Firebase no disponible.");
   const n = getNick('input-crear-nombre', 'Anfitrión'); setNick(n);
   fm.crearSala(n, 2, true, engine.config).then(r => enterRoomWait(r.codigo, 0, true), errMsg);
 });
@@ -606,7 +994,7 @@ on($('btn-host-iniciar'), 'click', async () => {
 });
 
 on($('btn-confirmar-unirse'), 'click', async () => {
-  const code = $('input-codigo-sala').value.trim(); if (!code) return alert("Código inválido.");
+  const code = $('input-codigo-sala').value.trim(); if (!code) return showToast("Ingresá un código de sala válido.");
   const n = getNick('input-unirse-nombre', 'Invitado'); setNick(n);
   FM().unirseSala(code, n).then(r => enterRoomWait(code, r.seat, false), errMsg);
 });
@@ -620,17 +1008,29 @@ FM()?.isAvailable() && FM().escucharSalasPublicas(salas => {
 NICKS.forEach(id => on($(id), 'input', e => setNick(e.target.value)));
 
 on(win, 'keydown', e => {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
   if (e.key === 'Escape') return doc.querySelectorAll('.modal-overlay').forEach(ov => { if (ov.id !== 'modal-fin-ronda' && ov.id !== 'modal-sala' && ov.style.display === 'flex') cerrarModal(ov.id); });
-  if (!engine?.partidoIniciado || engine.turnoSeat !== miSeat) return;
+  if (e.key === '+' || e.key === '=') { e.preventDefault(); return TableZoom.step(0.12); }
+  if (e.key === '-' || e.key === '_') { e.preventDefault(); return TableZoom.step(-0.12); }
+  if (e.key === '0') { e.preventDefault(); return TableZoom.reset(); }
   const k = e.key.toLowerCase();
-  if ((e.key === ' ' || k === 'r') && engine.fase === 'robar') { e.preventDefault(); $('btn-robar-mazo').click(); }
-  else if (k === 'p' && engine.fase === 'robar') { e.preventDefault(); $('btn-robar-pozo').click(); }
+  if (k === 'o' && engine?.partidoIniciado) { e.preventDefault(); return $('btn-auto-ordenar')?.click(); }
+  if (!engine?.partidoIniciado || engine.turnoSeat !== miSeat) return;
+  if ((e.key === ' ' || k === 'r') && engine.fase === 'robar') { e.preventDefault(); $('btn-robar-mazo')?.click(); }
+  else if (k === 'p' && engine.fase === 'robar') { e.preventDefault(); $('btn-robar-pozo')?.click(); }
   else if (k === 'd' && engine.fase === 'descartar' && selIdx !== null) { e.preventDefault(); execDiscard(); }
-  else if (k === 'c' && engine.fase === 'descartar' && selIdx !== null && engine.puedeCortar(miSeat, selIdx)) { e.preventDefault(); $('btn-cortar').click(); }
+  else if (k === 'c' && engine.fase === 'descartar' && selIdx !== null && engine.puedeCortar(miSeat, selIdx)) { e.preventDefault(); $('btn-cortar')?.click(); }
   else if (e.key >= '1' && e.key <= '8') { const i = parseInt(e.key) - 1; if (i < (engine.players[miSeat]?.hand.length || 0)) { e.preventDefault(); selCard(i); } }
 });
 
 loadCfg();
+TableZoom.init();
+ModalPositioner.initDraggableModals();
 on(win, 'resize', scaleUI); on(win, 'orientationchange', scaleUI);
 scaleUI(); CM()?.init(); CM()?.habilitarChat(false);
+
+// Deep-link ?sala=CG-XXXX para abrir modal de invitación con 1 toque
+try {
+  const urlSala = new URLSearchParams(win.location.search).get('sala');
+  if (urlSala && /^CG-[A-Z0-9]{3,8}$/i.test(urlSala.trim())) openRoomModal('unirse', urlSala.trim().toUpperCase());
+} catch (_) {}

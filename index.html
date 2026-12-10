@@ -1,22 +1,232 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es-UY">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-  <title>Conga Uruguaya Premium</title>
-  <meta name="description" content="Conga Uruguaya con cartas españolas, IA y multijugador online.">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Conga Uruguaya Online Gratis sin Publicidad — Jugar 1 vs 1, 4 Jugadores y Salas con Voz</title>
+  <meta name="description" content="Jugá a la Conga Uruguaya online gratis, sin publicidad y sin descargas. Baraja española de 40 o 48 cartas con comodines, IA táctica en 3 niveles, modo 4 jugadores y salas privadas con chat y voz en vivo.">
+  <meta name="keywords" content="conga uruguaya, jugar conga online, conga cartas españolas, reglamento conga uruguaya, conga gratis sin publicidad, chinchón uruguayo, escaleras y piernas, juegos de cartas uruguayos, servicioti">
+  <meta name="author" content="Andrés Franchi Ugartemendía — ServicioTI Uruguay">
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
   <meta name="theme-color" content="#0e381e">
+
+  <link rel="canonical" href="https://conga.servicioti.com.uy/">
+  <link rel="alternate" hreflang="es-UY" href="https://conga.servicioti.com.uy/">
+  <link rel="alternate" hreflang="es" href="https://conga.servicioti.com.uy/">
+  <link rel="alternate" hreflang="x-default" href="https://conga.servicioti.com.uy/">
+  <link rel="alternate" type="text/markdown" title="Resumen LLM — Conga Uruguaya" href="https://conga.servicioti.com.uy/llms.txt">
+  <link rel="alternate" type="text/markdown" title="Documentación Completa LLM — Conga Uruguaya" href="https://conga.servicioti.com.uy/llms-full.txt">
+  <link rel="help" href="https://conga.servicioti.com.uy/guia-conga-uruguaya.html">
+
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="assets/icons/favicon-64.png">
+  <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
   <link rel="stylesheet" href="css/style.css">
-  <link rel="canonical" href="https://conga.servicioti.com.uy/" />
-  <meta property="og:title" content="Conga Uruguaya Premium" />
-  <meta property="og:description" content="Conga Uruguaya con cartas españolas, IA y multijugador online." />
-  <meta property="og:url" content="https://conga.servicioti.com.uy/" />
-  <meta property="og:type" content="website" />
-  <meta property="og:image" content="https://conga.servicioti.com.uy/assets/cards_tatu/As_de_Oros.png" />
 
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Conga Uruguaya","url":"https://conga.servicioti.com.uy/","applicationCategory":"GameApplication"}</script>
+  <!-- Open Graph / WhatsApp / Facebook / Discover -->
+  <meta property="og:locale" content="es_UY">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Conga Uruguaya — ServicioTI">
+  <meta property="og:title" content="Conga Uruguaya Online Gratis sin Publicidad — Baraja Española, IA y Multijugador">
+  <meta property="og:description" content="Jugá a la Conga Uruguaya tradicional con naipes españoles (40 o 48 cartas + comodines), corte menor o igual a 5 puntos, Conga Limpia, IA en 3 niveles y salas online con voz.">
+  <meta property="og:url" content="https://conga.servicioti.com.uy/">
+  <meta property="og:image" content="https://conga.servicioti.com.uy/assets/icons/og-conga-uruguaya.jpg">
+  <meta property="og:image:secure_url" content="https://conga.servicioti.com.uy/assets/icons/og-conga-uruguaya.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Mesa de Conga Uruguaya con abanico de naipes españoles de Oros y Comodín">
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Conga Uruguaya Online Gratis sin Publicidad — ServicioTI">
+  <meta name="twitter:description" content="Simulador web gratuito de Conga Uruguaya: 1 vs 1, 4 jugadores, salas online por código PIN y llamada de voz P2P.">
+  <meta name="twitter:image" content="https://conga.servicioti.com.uy/assets/icons/og-conga-uruguaya.jpg">
+  <meta name="twitter:image:alt" content="Mesa de Conga Uruguaya Online con cartas españolas tradicionales">
+
+  <!-- Schema.org JSON-LD Multi-Entidad (@graph GEO + GSC ImageObject) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://www.servicioti.com.uy/#organization",
+        "name": "ServicioTI",
+        "alternateName": "ServicioTI Uruguay",
+        "url": "https://www.servicioti.com.uy/",
+        "logo": {
+          "@type": "ImageObject",
+          "@id": "https://www.servicioti.com.uy/#logo",
+          "url": "https://conga.servicioti.com.uy/assets/icons/icon-512.png",
+          "contentUrl": "https://conga.servicioti.com.uy/assets/icons/icon-512.png",
+          "width": 512,
+          "height": 512,
+          "caption": "ServicioTI — Juegos Tradicionales de Cartas Uruguayos",
+          "creditText": "ServicioTI Uruguay",
+          "copyrightNotice": "Copyright © 2026 Andrés Franchi Ugartemendía - ServicioTI",
+          "license": "https://www.servicioti.com.uy/p/terminos-y-condiciones.html",
+          "acquireLicensePage": "https://www.servicioti.com.uy/p/contacto.html"
+        },
+        "sameAs": [
+          "https://www.servicioti.com.uy/p/juegos-de-cartas-uruguayos-online-truco.html",
+          "https://www.servicioti.com.uy/2026/10/conga-uruguaya-reglamento-guia-oficial.html",
+          "https://truco-uruguayo.servicioti.com.uy/",
+          "https://github.com/eltopouy/conga-uruguaya"
+        ]
+      },
+      {
+        "@type": "Person",
+        "@id": "https://www.servicioti.com.uy/#andres-franchi",
+        "name": "Andrés Franchi Ugartemendía",
+        "url": "https://www.servicioti.com.uy/",
+        "worksFor": { "@id": "https://www.servicioti.com.uy/#organization" },
+        "sameAs": [
+          "https://github.com/eltopouy"
+        ]
+      },
+      {
+        "@type": "ImageObject",
+        "@id": "https://conga.servicioti.com.uy/#primaryimage",
+        "url": "https://conga.servicioti.com.uy/assets/icons/og-conga-uruguaya.jpg",
+        "contentUrl": "https://conga.servicioti.com.uy/assets/icons/og-conga-uruguaya.jpg",
+        "width": 1200,
+        "height": 630,
+        "encodingFormat": "image/jpeg",
+        "caption": "Conga Uruguaya Online — Tablero con baraja española tradicional y comodines",
+        "creditText": "Andrés Franchi Ugartemendía / ServicioTI Uruguay",
+        "copyrightNotice": "Copyright © 2026 Andrés Franchi Ugartemendía - ServicioTI",
+        "license": "https://www.servicioti.com.uy/p/terminos-y-condiciones.html",
+        "acquireLicensePage": "https://www.servicioti.com.uy/p/contacto.html",
+        "creator": { "@id": "https://www.servicioti.com.uy/#andres-franchi" },
+        "copyrightHolder": { "@id": "https://www.servicioti.com.uy/#organization" }
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://conga.servicioti.com.uy/#website",
+        "url": "https://conga.servicioti.com.uy/",
+        "name": "Conga Uruguaya Online",
+        "inLanguage": "es-UY",
+        "publisher": { "@id": "https://www.servicioti.com.uy/#organization" }
+      },
+      {
+        "@type": ["VideoGame", "WebApplication"],
+        "@id": "https://conga.servicioti.com.uy/#app",
+        "name": "Conga Uruguaya Online",
+        "alternateName": ["Conga Uruguaya Premium", "La Conga de Cartas Españolas"],
+        "url": "https://conga.servicioti.com.uy/",
+        "isPartOf": { "@id": "https://conga.servicioti.com.uy/#website" },
+        "applicationCategory": "GameApplication",
+        "genre": ["Card Game", "Traditional Uruguayan Card Game", "Rummy Variant"],
+        "gamePlatform": ["Web Browser", "PWA", "Android", "iOS", "Desktop"],
+        "operatingSystem": "Any (Web Browser / Offline PWA)",
+        "inLanguage": "es-UY",
+        "isAccessibleForFree": true,
+        "playMode": ["SinglePlayer", "MultiPlayer"],
+        "numberOfPlayers": {
+          "@type": "QuantitativeValue",
+          "minValue": 1,
+          "maxValue": 4
+        },
+        "description": "Simulador web progresivo (PWA) de Conga Uruguaya gratis y sin publicidad: mazo español de 48 o 40 cartas con 2 comodines opcionales, escaleras y piernas, corte con hasta 5 puntos sueltos, Conga Limpia, reenganche, IA en 3 niveles (Novato, Normal y Experto) y multijugador online con chat y voz P2P WebRTC.",
+        "featureList": [
+          "100% gratis, sin anuncios y sin registro obligatorio",
+          "Baraja española tradicional de 48 o 40 naipes más 2 comodines",
+          "Modos 1 vs 1, rueda de 4 jugadores contra IA y salas online por código PIN",
+          "Chat con reacciones criollas y llamada de voz en tiempo real WebRTC",
+          "Reglas oficiales uruguayas: mano sale con 8 cartas, prohibición de rebote del pozo, corte <= 5 pts, Corte en 0 (-10), Conga con Comodín (-25), Conga Limpia y reenganche",
+          "Funciona offline como PWA instalable en celular y PC"
+        ],
+        "image": { "@id": "https://conga.servicioti.com.uy/#primaryimage" },
+        "screenshot": "https://conga.servicioti.com.uy/assets/icons/og-conga-uruguaya.jpg",
+        "author": { "@id": "https://www.servicioti.com.uy/#andres-franchi" },
+        "publisher": { "@id": "https://www.servicioti.com.uy/#organization" },
+        "softwareHelp": {
+          "@type": "CreativeWork",
+          "name": "Guía Completa y Reglamento Oficial de la Conga Uruguaya",
+          "url": "https://conga.servicioti.com.uy/guia-conga-uruguaya.html"
+        },
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "UYU",
+          "availability": "https://schema.org/InStock"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://conga.servicioti.com.uy/#faq",
+        "inLanguage": "es-UY",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "¿Cómo se reparte y quién empieza en la Conga Uruguaya?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "En la Conga Uruguaya tradicional se reparten 7 cartas a cada jugador y una 8.ª carta adicional al jugador que es mano; el pozo de descarte inicia vacío. El mano inaugura el pozo descartando una de sus 8 cartas (o cortando de mano si sus 7 cartas restantes suman 5 puntos sueltos o menos)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Con cuántos puntos se puede cortar en la Conga Uruguaya?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Se puede cortar al descartar la 8.ª carta cuando las 7 cartas que quedan en la mano dejan 5 puntos sueltos o menos (corte de 1 a 5 puntos), 0 puntos sueltos (Corte en 0, que descuenta -10 puntos), Conga con comodín (-25 puntos) o Conga Limpia (7 cartas correlativas del mismo palo sin comodín, que gana el partido al instante)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Qué pasa si corto con puntos y un rival empata o tiene menos puntos tras acomodar?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Si cortás con entre 1 y 5 puntos sueltos, los rivales pueden acomodar (colocar) sus cartas sueltas sobre tus juegos bajados. Si tras el acomodo algún rival iguala o queda con menos puntos sueltos que vos, sufrís un castigo de +10 puntos adicionales sobre tus puntos sueltos, y el rival con menor puntaje suma 0 en esa mano."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Se puede descartar la misma carta recién levantada del pozo?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Por regla estricta de prohibición de rebote, si en tu turno robás la carta superior del pozo de descarte, no podés descartar ni usar esa misma carta para cortar en ese mismo turno; debés descartar otra carta de tu mano."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Cuánto valen las cartas sueltas y el comodín al cerrar la ronda?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "El As vale 1 punto, las cartas del 2 al 9 valen su número nominal, las figuras (10 Sota, 11 Caballo y 12 Rey) valen 10 puntos cada una, y cada Comodín que quede sin ligar en mano penaliza con 25 puntos."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Cómo funciona la escalera en el mazo de 40 cartas sin 8 ni 9?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Cuando se juega con baraja española de 40 cartas (sin ochos ni nueves), el 7 conecta directamente con la Sota (10). Por ejemplo, 6-7-10 del mismo palo o 7-Comodín-11 forman escaleras válidas."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Cuándo queda eliminado un jugador y cómo funciona el reenganche?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Un jugador queda eliminado al superar el límite pactado (100 puntos por defecto; configurable a 50, 100 o 150). Cada jugador puede usar hasta 1 reenganche por partido para reingresar con el puntaje acumulado más alto entre los jugadores que siguen vivos, salvo que el partido haya terminado por Conga Limpia."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Es gratis jugar en conga.servicioti.com.uy y funciona en celular?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Sí. Conga Uruguaya de ServicioTI es 100% gratuita, sin anuncios invasivos ni descargas obligatorias. Funciona en celulares Android, iPhone, tablets y PC, permite instalarse como PWA para jugar offline contra la IA e incluye salas online privadas por código con chat y voz."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
@@ -24,21 +234,25 @@
 <body>
   <div id="game-container">
     <header id="top-bar">
-      <div class="brand-title"><span>🎴</span><span>CONGA URUGUAYA</span><span id="room-code-tag" class="room-tag"></span></div>
+      <div class="brand-title">
+        <span>🎴</span><span>CONGA URUGUAYA</span>
+        <span id="room-code-tag" class="room-tag"></span>
+        <button id="btn-reset-zoom" class="btn-zoom-pill hidden" title="Restablecer zoom (Tecla 0)">🔍 100%</button>
+      </div>
       <div class="top-actions" id="desktop-top-actions">
-        <button id="btn-chat" class="btn-icon">💬 Chat <span id="top-chat-badge" class="chat-badge-pill hidden">0</span></button>
         <button id="btn-marcador" class="btn-icon">📊 Marcador</button>
+        <button id="btn-stats" class="btn-icon">🏆 Logros</button>
         <button id="btn-guia" class="btn-icon">🎴 Juegos</button>
         <button id="btn-reglamento" class="btn-icon">📖 Reglas</button>
-        <button id="btn-config" class="btn-icon">⚙️</button>
-        <button id="btn-salir" class="btn-icon btn-salir">🚪</button>
+        <button id="btn-config" class="btn-icon" aria-label="Configuración">⚙️</button>
+        <button id="btn-salir" class="btn-icon btn-salir" aria-label="Salir al lobby">🚪</button>
       </div>
       <div id="mobile-menu-container">
         <button id="btn-menu-hamburguesa" class="btn-icon btn-hamburger" aria-label="Menú">☰</button>
         <div id="dropdown-menu-hamburguesa" class="hamburger-dropdown">
-          <button class="hamburger-item" id="h-btn-chat">💬 Chat y Voz <span id="h-chat-badge" class="chat-badge-pill hidden">0</span></button>
           <button class="hamburger-item" id="h-btn-marcador">📊 Marcador</button>
-          <button class="hamburger-item" id="h-btn-guia">🎴 Juegos</button>
+          <button class="hamburger-item" id="h-btn-stats">🏆 Estadísticas y Logros</button>
+          <button class="hamburger-item" id="h-btn-guia">🎴 Juegos y Atajos</button>
           <button class="hamburger-item" id="h-btn-reglamento">📖 Reglas</button>
           <button class="hamburger-item" id="h-btn-config">⚙️ Ajustes</button>
           <button class="hamburger-item h-salir" id="h-btn-salir">🚪 Salir</button>
@@ -46,26 +260,40 @@
       </div>
     </header>
 
-    <section id="opponents-area"></section>
+    <div id="mp-sync-pill" aria-live="polite">⟳ Sincronizando...</div>
 
-    <main id="center-table">
-      <div class="pile-container" id="stock-pile-container"><div class="card-pile deck-pile" id="deck-pile-element"></div></div>
-      <div class="pile-container" id="discard-pile-container"><div class="card-pile discard-pile-card" id="discard-pile-element"></div></div>
-    </main>
+    <div id="table-zoom-stage">
+      <section id="opponents-area"></section>
 
-    <section id="table-melds-area">
-      <div id="table-melds-header">
-        <span id="table-melds-title">✂️ Cartas Bajadas</span>
-        <div class="melds-hdr-r"><span id="table-melds-pts"></span><button id="btn-ver-resultados-mesa" class="btn-action btn-cut-action">📊 Resultados</button></div>
-      </div>
-      <div id="table-melds-container"></div>
-    </section>
+      <main id="center-table">
+        <div class="pile-container" id="stock-pile-container"><div class="card-pile deck-pile" id="deck-pile-element"></div></div>
+        <div class="pile-container" id="discard-pile-container">
+          <div class="card-pile discard-pile-card" id="discard-pile-element"></div>
+          <button type="button" id="pozo-count-pill" class="pozo-count-pill hidden" title="Ver últimas cartas del pozo">♻️ 0</button>
+          <div id="pozo-history-popover" class="pozo-history-popover">
+            <span class="muted">Últimos descartes:</span>
+            <div id="pozo-history-cards" class="pozo-history-cards"></div>
+          </div>
+        </div>
+      </main>
 
-    <div id="turn-status-banner"><span id="turn-icon">⏳</span><span id="turn-text">Iniciando...</span></div>
-    <section id="player-hand-container"><div class="hand-fan" id="player-hand-fan"></div></section>
+      <section id="table-melds-area">
+        <div id="table-melds-header">
+          <span id="table-melds-title">✂️ Cartas Bajadas</span>
+          <div class="melds-hdr-r"><span id="table-melds-pts"></span><button id="btn-ver-resultados-mesa" class="btn-action btn-cut-action">📊 Resultados</button></div>
+        </div>
+        <div id="table-melds-container"></div>
+      </section>
+
+      <div id="turn-status-banner"><span id="turn-icon">⏳</span><span id="turn-text">Iniciando...</span></div>
+      <section id="player-hand-container"><div class="hand-fan" id="player-hand-fan"></div></section>
+    </div>
 
     <footer id="player-actions-toolbar">
-      <div class="deadwood-indicator" id="deadwood-badge"><span>Sueltas:</span><strong id="deadwood-pts">0</strong></div>
+      <div class="deadwood-indicator" id="deadwood-badge">
+        <span id="my-mano-badge" class="mano-pill hidden" title="Sos mano en esta ronda">✋ MANO</span>
+        <span>Sueltas:</span><strong id="deadwood-pts">0</strong>
+      </div>
       <button id="btn-robar-mazo" class="btn-action btn-primary-action">📥 Robar del Mazo</button>
       <button id="btn-robar-pozo" class="btn-action">♻️ Robar del Pozo</button>
       <button id="btn-descartar" class="btn-action btn-discard-action" disabled>🎴 Descartar</button>
@@ -118,9 +346,17 @@
     <audio id="webrtc-remote-audio" autoplay playsinline class="hidden"></audio>
   </div>
 
+  <div id="achievement-toast" role="status" aria-live="polite">
+    <span class="ach-toast-icon" id="ach-toast-icon">🏆</span>
+    <div>
+      <div class="ach-toast-lbl">¡Logro Desbloqueado!</div>
+      <div class="ach-toast-title" id="ach-toast-title">Debut Ganador</div>
+    </div>
+  </div>
+
   <div id="start-screen">
-    <div class="hero-logo"><span>🎴</span><span>CONGA URUGUAYA</span></div>
-    <p class="hero-subtitle">Escaleras, piernas y corte &le; 5 pts.</p>
+    <h1 class="hero-logo"><span>🎴</span><span>CONGA URUGUAYA</span></h1>
+    <p class="hero-subtitle">Escaleras, piernas y corte &le; 5 pts — Gratis y sin publicidad.</p>
     <div class="lobby-nickname-container" id="lobby-nickname-container">
       <div class="lobby-nickname-card">
         <span>👤</span><label for="input-lobby-nombre" class="nickname-label">Apodo:</label>
@@ -132,58 +368,89 @@
       <button id="btn-start-4p" class="menu-btn">👥 4 Jugadores</button>
       <button id="btn-crear-online" class="menu-btn">🌐 Crear Sala</button>
       <button id="btn-unirse-online" class="menu-btn">🔑 Unirse</button>
+      <button id="btn-stats-lobby" class="menu-btn">🏆 Estadísticas y Logros</button>
       <button id="btn-ver-reglamento-lobby" class="menu-btn">📖 Reglas</button>
     </div>
     <div id="lobby-salas-publicas" class="lobby-rooms">
       <div class="lobby-rooms-title">Salas Públicas:</div>
       <div id="lista-salas-container" class="lobby-rooms-list"><div class="empty-rooms">Buscando...</div></div>
     </div>
+    <nav class="lobby-footer-links" aria-label="Guías y juegos relacionados">
+      <a href="guia-conga-uruguaya.html">📚 Guía Completa y Reglamento de la Conga</a>
+      <a href="https://truco-uruguayo.servicioti.com.uy/" rel="noopener">🃏 Jugar Truco Uruguayo</a>
+      <a href="https://www.servicioti.com.uy/p/juegos-de-cartas-uruguayos-online-truco.html" rel="noopener">🧉 Portal ServicioTI</a>
+    </nav>
   </div>
 
   <div class="modal-overlay" id="modal-reglamento"><div class="modal-card">
-    <div class="modal-header"><h3 class="modal-title">📖 Reglamento</h3><button class="modal-close-btn" data-close="modal-reglamento">&times;</button></div>
+    <div class="modal-header"><h3 class="modal-title"><span class="modal-drag-grip" title="Arrastrar ventana">⠿</span>📖 Reglamento</h3><button class="modal-close-btn" data-close="modal-reglamento">&times;</button></div>
     <div class="modal-body">
-      <p><strong>Objetivo:</strong> Ligar 7 cartas y cortar con &le; 5 pts. Superar el límite elimina.</p>
+      <p><strong>Objetivo:</strong> Ligar tus 7 cartas en escaleras o piernas y cortar con &le; 5 pts. Superar el límite (100 pts) elimina.</p>
       <ul class="rule-list">
-        <li>7 cartas c/u y <strong>8</strong> al mano (pozo vacío). Robar 1 y descartar 1 o cortar.</li>
-        <li><strong>Escalera:</strong> 3+ del palo. <strong>Pierna:</strong> 3–4 de igual número.</li>
-        <li><strong>0 pts:</strong> -10. <strong>Conga comodín:</strong> -25. <strong>Conga Limpia:</strong> Ganas.</li>
-        <li>1–5 pts: rivales acomodan; si empatan/bajan: +10 castigo.</li>
+        <li>7 cartas c/u y <strong>8</strong> al mano (pozo vacío). En tu turno: robar 1 (mazo o pozo) y descartar 1 o cortar.</li>
+        <li><strong>Prohibición de rebote:</strong> No podés descartar ni cortar con la carta recién alzada del pozo en ese turno.</li>
+        <li><strong>Escalera:</strong> 3+ del mismo palo. <strong>Pierna:</strong> 3–4 de igual número (máx. 1 comodín).</li>
+        <li><strong>Corte 0 pts:</strong> -10 pts. <strong>Conga con comodín:</strong> -25 pts. <strong>Conga Limpia (7 sin comodín):</strong> Victoria directa.</li>
+        <li><strong>Corte 1–5 pts:</strong> Rivales acomodan sus cartas sueltas; si empatan o bajan tu puntaje: +10 pts de castigo.</li>
       </ul>
+      <p class="muted"><a href="guia-conga-uruguaya.html" style="color:var(--gold)">Ver Guía Oficial completa, tablas de puntaje y probabilidades &rarr;</a></p>
     </div>
     <div class="modal-footer"><button class="btn-action btn-primary-action" data-close="modal-reglamento">Entendido</button></div>
   </div></div>
 
   <div class="modal-overlay" id="modal-guia"><div class="modal-card">
-    <div class="modal-header"><h3 class="modal-title">🎴 Juegos y Puntos</h3><button class="modal-close-btn" data-close="modal-guia">&times;</button></div>
+    <div class="modal-header"><h3 class="modal-title"><span class="modal-drag-grip" title="Arrastrar ventana">⠿</span>🎴 Juegos, Puntos y Atajos</h3><button class="modal-close-btn" data-close="modal-guia">&times;</button></div>
     <div class="modal-body">
-      <div class="info-box"><h4>Juegos</h4><p>Escalera (mismo palo) o Pierna (mismo número).</p></div>
-      <div class="info-box"><h4>Valores</h4><ul class="rule-list"><li>As: 1</li><li>2–9: Valor</li><li>10–12: 10</li><li>Comodín: 25</li></ul></div>
+      <div class="info-box"><h4>Combinaciones</h4><p><strong>Escalera:</strong> Mismo palo correlativo (en 40 cartas el 7 une con el 10). <strong>Pierna:</strong> 3 o 4 cartas del mismo valor y distinto palo.</p></div>
+      <div class="info-box"><h4>Valores Sueltos</h4><ul class="rule-list"><li>As: 1 pt • 2 al 9: valor nominal</li><li>10 (Sota), 11 (Caballo), 12 (Rey): 10 pts</li><li>Comodín sin ligar: 25 pts</li></ul></div>
+      <div class="info-box"><h4>Atajos y Gestos</h4><ul class="rule-list"><li><strong>1–8:</strong> Seleccionar carta • <strong>Espacio/R:</strong> Robar mazo • <strong>P:</strong> Robar pozo</li><li><strong>D / Doble clic:</strong> Descartar • <strong>C:</strong> Cortar • <strong>O:</strong> Auto-ordenar</li><li><strong>Rueda / Pellizco 2 dedos / + - 0:</strong> Zoom de mesa • <strong>Clic derecho:</strong> Inspeccionar naipe</li><li><strong>Arrastrar encabezado (⠿):</strong> Mover cualquier cuadro para ver tus cartas</li></ul></div>
     </div>
     <div class="modal-footer"><button class="btn-action btn-primary-action" data-close="modal-guia">Cerrar</button></div>
   </div></div>
 
   <div class="modal-overlay" id="modal-marcador"><div class="modal-card">
-    <div class="modal-header"><h3 class="modal-title">📊 Marcador</h3><button class="modal-close-btn" data-close="modal-marcador">&times;</button></div>
+    <div class="modal-header"><h3 class="modal-title"><span class="modal-drag-grip" title="Arrastrar ventana">⠿</span>📊 Marcador</h3><button class="modal-close-btn" data-close="modal-marcador">&times;</button></div>
     <div class="modal-body"><div id="marcador-tabla-container"><table class="score-tbl"><thead><tr><th>Jugador</th><th>Puntos</th><th>Estado</th></tr></thead><tbody id="marcador-tbody"></tbody></table></div></div>
     <div class="modal-footer"><button class="btn-action btn-primary-action" data-close="modal-marcador">Cerrar</button></div>
   </div></div>
 
+  <div class="modal-overlay" id="modal-stats"><div class="modal-card">
+    <div class="modal-header"><h3 class="modal-title"><span class="modal-drag-grip" title="Arrastrar ventana">⠿</span>🏆 Estadísticas y Logros</h3><button class="modal-close-btn" data-close="modal-stats">&times;</button></div>
+    <div class="modal-body">
+      <div id="stats-kpi-container" class="stats-kpi-grid"></div>
+      <h4 class="gold-heading">Medallas Desbloqueadas (8)</h4>
+      <div id="stats-achievements-grid" class="ach-grid"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-action" id="btn-reset-stats">🗑️ Reiniciar</button>
+      <button class="btn-action btn-primary-action" data-close="modal-stats">Cerrar</button>
+    </div>
+  </div></div>
+
   <div class="modal-overlay" id="modal-config"><div class="modal-card">
-    <div class="modal-header"><h3 class="modal-title">⚙️ Configuración</h3><button class="modal-close-btn" data-close="modal-config">&times;</button></div>
+    <div class="modal-header"><h3 class="modal-title"><span class="modal-drag-grip" title="Arrastrar ventana">⠿</span>⚙️ Configuración</h3><button class="modal-close-btn" data-close="modal-config">&times;</button></div>
     <div class="modal-body">
       <label class="field-row"><span>Nombre:</span><input id="cfg-nombre" value="TÚ" maxlength="15" class="modal-input"></label>
+      <label class="field-row"><span>Nivel IA:</span><select id="cfg-dificultad" class="modal-input"><option value="novato">🟢 Novato</option><option value="normal" selected>🟡 Normal (Club)</option><option value="experto">🔴 Experto</option></select></label>
+      <label class="field-row"><span>Paño de Mesa:</span><select id="cfg-tapete" class="modal-input"><option value="verde" selected>🟢 Verde Clásico</option><option value="azul">🔵 Azul Casino</option><option value="borgona">🍷 Borgoña Real</option><option value="madera">🪵 Pulpería Caoba</option></select></label>
       <label class="field-row"><span>Límite:</span><select id="cfg-limite-puntos" class="modal-input"><option value="50">50 Pts</option><option value="100" selected>100 Pts</option><option value="150">150 Pts</option></select></label>
-      <label class="field-row"><span>Mazo:</span><select id="cfg-deck-size" class="modal-input"><option value="48" selected>48</option><option value="40">40</option></select></label>
+      <label class="field-row"><span>Mazo:</span><select id="cfg-deck-size" class="modal-input"><option value="48" selected>48 Cartas</option><option value="40">40 Cartas (sin 8/9)</option></select></label>
       <label class="field-row"><span>Comodines:</span><input type="checkbox" id="cfg-comodines" checked class="field-check"></label>
       <label class="field-row"><span>Sonido:</span><input type="checkbox" id="cfg-sonido" checked class="field-check"></label>
+      <label class="field-row"><span>Volumen:</span><input type="range" id="cfg-volumen" min="0" max="100" value="85"></label>
       <label class="field-row"><span>Ver puntos:</span><input type="checkbox" id="cfg-mostrar-puntos" class="field-check"></label>
     </div>
     <div class="modal-footer"><button class="btn-action btn-primary-action" id="btn-guardar-config">Guardar</button></div>
   </div></div>
 
   <div class="modal-overlay" id="modal-fin-ronda"><div class="modal-card">
-    <div class="modal-header"><h3 class="modal-title" id="fin-ronda-title">🏆 Fin de Ronda</h3><button class="modal-close-btn" id="btn-header-siguiente-mano">&times;</button></div>
+    <div class="modal-header">
+      <h3 class="modal-title"><span class="modal-drag-grip" title="Arrastrar ventana">⠿</span><span id="fin-ronda-title">🏆 Fin de Ronda</span></h3>
+      <div class="modal-hdr-actions">
+        <button type="button" class="btn-peek-mesa" id="btn-peek-fin-ronda" title="Plegar o mover para inspeccionar cartas en la mesa">👁️ Ver Mesa</button>
+        <button class="modal-close-btn" id="btn-header-siguiente-mano">&times;</button>
+      </div>
+    </div>
     <div class="modal-body" id="fin-ronda-body"></div>
     <div class="modal-footer stack">
       <button class="btn-action btn-full btn-reeng" id="btn-reenganchar">🔄 Reengancharse</button>
@@ -195,20 +462,21 @@
     <div class="modal-header"><h3 class="modal-title" id="modal-sala-title">🌐 Sala Online</h3><button class="modal-close-btn" data-close="modal-sala">&times;</button></div>
     <div class="modal-body" id="modal-sala-body">
       <div id="form-crear-sala" class="stack hidden">
-        <label class="lbl">👤 Apodo:</label>
+        <label class="lbl" for="input-crear-nombre">👤 Apodo:</label>
         <input id="input-crear-nombre" class="modal-input modal-input-gold" placeholder="Anfitrión..." maxlength="15">
         <button class="btn-action btn-primary-action btn-full" id="btn-confirmar-crear">🚀 Crear Sala</button>
       </div>
       <div id="form-unirse-sala" class="stack hidden">
-        <label class="lbl">👤 Apodo:</label>
+        <label class="lbl" for="input-unirse-nombre">👤 Apodo:</label>
         <input id="input-unirse-nombre" class="modal-input modal-input-gold" placeholder="Invitado..." maxlength="15">
-        <label class="lbl">🔑 Código:</label>
+        <label class="lbl" for="input-codigo-sala">🔑 Código:</label>
         <input id="input-codigo-sala" class="modal-code-input" placeholder="CG-XXXX" maxlength="10">
         <button class="btn-action btn-primary-action btn-full" id="btn-confirmar-unirse">Entrar</button>
       </div>
       <div id="info-sala-espera" class="hidden" style="text-align:center;">
-        <div class="muted">Código:</div>
+        <div class="muted">Código de Sala:</div>
         <div id="sala-codigo-display" class="sala-code"></div>
+        <button type="button" class="btn-action btn-full" id="btn-compartir-sala" style="margin-bottom:8px;">📤 Compartir Enlace de Invitación</button>
         <div id="sala-lista-jugadores" class="stack-tight"></div>
         <button class="btn-action btn-cut-action btn-full hidden" id="btn-host-iniciar">¡Comenzar!</button>
       </div>
@@ -218,6 +486,7 @@
   <script src="js/engine/CongaEngine.js"></script>
   <script src="js/engine/CongaBot.js"></script>
   <script src="js/soundmanager.js"></script>
+  <script src="js/statsmanager.js"></script>
   <script src="js/firebasemanager.js"></script>
   <script src="js/chatmanager.js"></script>
   <script src="js/app.js"></script>

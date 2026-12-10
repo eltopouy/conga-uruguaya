@@ -1184,6 +1184,240 @@ const assert = require('assert');
             await page.close();
         });
 
+        // TEST 25: Único botón de chat y Zoom de mesa (rueda, atajos +/-/0 y botón reset)
+        await runTest('Único botón de chat (#floating-chat-btn) y TableZoom con rueda, teclas +/-/0 y botón reset', async () => {
+            const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+            await page.route('**/*.firebaseio.com/**', route => route.abort());
+            await page.goto(filePath, { waitUntil: 'domcontentloaded' });
+
+            assert.strictEqual(await page.$('#btn-chat'), null, 'No debe existir #btn-chat duplicado en barra superior');
+            assert.strictEqual(await page.$('#h-btn-chat'), null, 'No debe existir #h-btn-chat duplicado en menú móvil');
+            assert.notStrictEqual(await page.$('#floating-chat-btn'), null, 'Debe existir el único botón #floating-chat-btn');
+
+            await page.click('#btn-start-1v1');
+            await page.waitForTimeout(300);
+
+            // Zoom con rueda sobre la mesa
+            const tbl = await page.$('#center-table');
+            const box = await tbl.boundingBox();
+            await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+            await page.mouse.wheel(0, -240);
+            await page.waitForTimeout(150);
+
+            const scaleUp = await page.evaluate(() => window.TableZoom.scale);
+            assert(scaleUp > 1.05, `El zoom con rueda hacia arriba debe acercar la mesa (scale=${scaleUp})`);
+            assert.strictEqual(await page.isVisible('#btn-reset-zoom'), true, 'Debe mostrarse la píldora #btn-reset-zoom al hacer zoom');
+
+            // Zoom con teclado + y reset con botón
+            await page.keyboard.press('+');
+            await page.waitForTimeout(100);
+            const scalePlus = await page.evaluate(() => window.TableZoom.scale);
+            assert(scalePlus > scaleUp, 'La tecla + debe incrementar el zoom');
+
+            await page.click('#btn-reset-zoom');
+            await page.waitForTimeout(150);
+            const scaleReset = await page.evaluate(() => window.TableZoom.scale);
+            assert.strictEqual(scaleReset, 1, 'Clic en #btn-reset-zoom debe restablecer el zoom a 100%');
+            assert.strictEqual(await page.isVisible('#btn-reset-zoom'), false, 'La píldora de zoom debe ocultarse al volver a 100%');
+
+            await page.close();
+        });
+
+        // TEST 26: Cuadros de diálogo no bloqueantes, arrastrables y botón Ver Mesa
+        await runTest('Diálogos en partida no oscurecen la mesa, permiten arrastrarse libremente y plegar con Ver Mesa', async () => {
+            const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+            await page.route('**/*.firebaseio.com/**', route => route.abort());
+            await page.goto(filePath, { waitUntil: 'domcontentloaded' });
+
+            await page.click('#btn-start-1v1');
+            await page.waitForTimeout(300);
+
+            await page.evaluate(() => {
+                window.engine.fase = 'fin_ronda';
+                window.engine.resultadoRonda = {
+                    ronda: 1,
+                    cortadorSeat: 0,
+                    detalles: [
+                        { seat: 0, name: 'TÚ', puntosRonda: -10, motivo: '¡Corte en 0! (-10)' },
+                        { seat: 1, name: 'Bot Tatú', puntosRonda: 18, motivo: '+18 sueltos' }
+                    ]
+                };
+                window.renderJuego();
+            });
+            await page.waitForTimeout(250);
+
+            const nonBlocking = await page.evaluate(() => {
+                const ov = document.getElementById('modal-fin-ronda');
+                const st = getComputedStyle(ov);
+                return ov.classList.contains('modal-non-blocking') && st.pointerEvents === 'none';
+            });
+            assert.strictEqual(nonBlocking, true, '#modal-fin-ronda debe usar clase modal-non-blocking sin bloquear la vista de la mesa');
+
+            const cardEl = await page.$('#modal-fin-ronda .modal-card');
+            const hdrEl = await page.$('#modal-fin-ronda .modal-header');
+            const before = await cardEl.boundingBox();
+            const hdrBox = await hdrEl.boundingBox();
+
+            // Arrastrar desde el encabezado (+110px X, +70px Y)
+            await page.mouse.move(hdrBox.x + 80, hdrBox.y + hdrBox.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(hdrBox.x + 190, hdrBox.y + hdrBox.height / 2 + 70, { steps: 10 });
+            await page.mouse.up();
+            await page.waitForTimeout(150);
+
+            const after = await cardEl.boundingBox();
+            const dist = Math.hypot(after.x - before.x, after.y - before.y);
+            assert(dist >= 50, `El diálogo debe poder moverse arrastrando su encabezado (desplazamiento=${dist.toFixed(1)}px)`);
+
+            // Plegar con botón Ver Mesa
+            await page.click('#btn-peek-fin-ronda');
+            await page.waitForTimeout(150);
+            const isCollapsed = await page.evaluate(() => document.querySelector('#modal-fin-ronda .modal-card').classList.contains('modal-peek-collapsed'));
+            assert.strictEqual(isCollapsed, true, 'El botón Ver Mesa debe plegar el cuerpo del modal para inspeccionar las cartas');
+
+            await page.click('#btn-peek-fin-ronda');
+            await page.waitForTimeout(150);
+            const isExpanded = await page.evaluate(() => !document.querySelector('#modal-fin-ronda .modal-card').classList.contains('modal-peek-collapsed'));
+            assert.strictEqual(isExpanded, true, 'Volver a pulsar debe restaurar los puntajes');
+
+            await page.close();
+        });
+
+        // TEST 27: Píldora de sincronización online no oscurecedora y badge MANO sincronizado
+        await runTest('Indicador de sincronización online no oscurece la pantalla, se limpia al recibir estado y sincroniza MANO', async () => {
+            const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+            await page.route('**/*.firebaseio.com/**', route => route.abort());
+            await page.goto(filePath, { waitUntil: 'domcontentloaded' });
+
+            const syncClearedAndMano = await page.evaluate(() => {
+                const pill = document.getElementById('mp-sync-pill');
+                const pe = getComputedStyle(pill).pointerEvents;
+                window.modoJuego = 'multiplayer';
+                window.miSeat = 0;
+                window.miRol = 'invitado';
+                document.getElementById('start-screen').style.display = 'none';
+                // Simular acción enviada que enciende la píldora
+                pill.style.display = 'inline-flex';
+                const wasVisible = pill.style.display === 'inline-flex';
+
+                // Al llegar estado remoto debe apagarse automáticamente y reflejar manoSeat: 1
+                window.aplicarEstadoJuegoRemoto({
+                    rondaActual: 2,
+                    manoSeat: 1,
+                    turnoSeat: 1,
+                    fase: 'descartar',
+                    deckCount: 35,
+                    players: [
+                        { seat: 0, name: 'Ana', puntosAcumulados: 15, hand: [{ valor: 1, palo: 'Oro', id: 'a1' }] },
+                        { seat: 1, name: 'Bruno', puntosAcumulados: 22, cardCount: 8 }
+                    ]
+                });
+                const nowHidden = pill.style.display === 'none';
+                const oppHasMano = Boolean(document.querySelector('#opponents-area .mano-pill'));
+                const oppCardBacks = document.querySelectorAll('#opponents-area .mini-card-back').length;
+                return { pe, wasVisible, nowHidden, oppHasMano, oppCardBacks };
+            });
+
+            assert.strictEqual(syncClearedAndMano.pe, 'none', '#mp-sync-pill no debe interceptar puntero ni oscurecer pantalla');
+            assert.strictEqual(syncClearedAndMano.wasVisible, true);
+            assert.strictEqual(syncClearedAndMano.nowHidden, true, 'La píldora de sincronización debe ocultarse al recibir estadoJuego');
+            assert.strictEqual(syncClearedAndMano.oppHasMano, true, 'El rival que es mano en ronda 2 debe mostrar badge ✋ MANO');
+            assert.strictEqual(syncClearedAndMano.oppCardBacks, 8, 'cardCount debe hidratar el dorso de las 8 cartas cuando hand está enmascarado');
+
+            await page.close();
+        });
+
+        // TEST 28: Configuración (IA 3 niveles, Paños, Volumen), Inspección de carta, Pozo e Historial de Logros
+        await runTest('Selector de IA, 4 paños, volumen, inspección de naipe, historial de pozo y modal de 8 logros', async () => {
+            const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+            await page.route('**/*.firebaseio.com/**', route => route.abort());
+            await page.goto(filePath, { waitUntil: 'domcontentloaded' });
+
+            await page.click('#btn-start-1v1');
+            await page.waitForTimeout(300);
+
+            // Configurar IA Experto, Paño Borgoña y Volumen 60%
+            await page.click('#btn-config');
+            await page.waitForTimeout(150);
+            await page.selectOption('#cfg-dificultad', 'experto');
+            await page.selectOption('#cfg-tapete', 'borgona');
+            await page.$eval('#cfg-volumen', el => { el.value = '60'; });
+            await page.click('#btn-guardar-config');
+            await page.waitForTimeout(200);
+
+            const cfgState = await page.evaluate(() => ({
+                diff: window.bot.difficulty,
+                felt: document.documentElement.dataset.felt,
+                vol: Math.round(window.sound.volume * 100)
+            }));
+            assert.strictEqual(cfgState.diff, 'experto', 'La dificultad del bot debe actualizarse a experto');
+            assert.strictEqual(cfgState.felt, 'borgona', 'El paño debe cambiar a borgona');
+            assert.strictEqual(cfgState.vol, 60, 'El volumen debe persistirse al 60%');
+
+            // Inspección de carta con clic derecho
+            await page.click('#player-hand-fan .hand-card:first-child', { button: 'right' });
+            await page.waitForTimeout(150);
+            assert.strictEqual(await page.isVisible('#card-inspect-tooltip'), true, 'Clic derecho debe mostrar el tooltip de inspección de naipe');
+
+            // Descartar para poblar el pozo y abrir popover de últimos descartes
+            await page.click('#player-hand-fan .hand-card:first-child');
+            await page.click('#btn-descartar');
+            await page.waitForTimeout(250);
+            assert.strictEqual(await page.isVisible('#pozo-count-pill'), true, 'Debe mostrarse el contador del pozo al haber descartes');
+            await page.click('#pozo-count-pill');
+            await page.waitForTimeout(150);
+            assert.strictEqual(await page.isVisible('#pozo-history-popover'), true, 'Clic en el contador del pozo abre el popover de últimos descartes');
+
+            // Abrir modal de Estadísticas y Logros
+            await page.click('#btn-stats');
+            await page.waitForTimeout(200);
+            assert.strictEqual(await page.isVisible('#modal-stats'), true, 'Debe abrirse el modal de Estadísticas y Logros');
+            const achItems = await page.$$('#stats-achievements-grid .ach-item');
+            assert.strictEqual(achItems.length, 8, 'Deben listarse las 8 medallas de logros');
+
+            await page.close();
+        });
+
+        // TEST 29: Deep-link ?sala=CG-XXXX y Guía Estática GEO (guia-conga-uruguaya.html) sin errores
+        await runTest('Deep-link ?sala=CG-7788 prellena invitación y guia-conga-uruguaya.html renderiza tablas y JSON-LD GEO válidos', async () => {
+            const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+            const errors = [];
+            page.on('pageerror', err => errors.push(err.message));
+            await page.route('**/*.firebaseio.com/**', route => route.abort());
+
+            // 1. Deep-link de invitación ?sala=CG-7788
+            await page.goto(filePath + '?sala=CG-7788', { waitUntil: 'domcontentloaded' });
+            await page.waitForTimeout(200);
+            assert.strictEqual(await page.isVisible('#modal-sala'), true, 'El deep-link ?sala= debe abrir #modal-sala automáticamente');
+            assert.strictEqual(await page.inputValue('#input-codigo-sala'), 'CG-7788', 'Debe prellenar el código CG-7788');
+
+            // 2. Navegar a la guía estática GEO
+            const guiaUrl = 'file:///' + path.resolve(__dirname, '../guia-conga-uruguaya.html').replace(/\\/g, '/');
+            await page.goto(guiaUrl, { waitUntil: 'domcontentloaded' });
+            await page.waitForTimeout(200);
+
+            const geoMetrics = await page.evaluate(() => {
+                const scripts = Array.from(document.querySelectorAll('script[type="application/ld+json"]'));
+                const parsed = scripts.map(s => JSON.parse(s.textContent));
+                return {
+                    h1Count: document.querySelectorAll('h1').length,
+                    hasAnswerLead: Boolean(document.querySelector('.answer')),
+                    tableCount: document.querySelectorAll('table').length,
+                    detailsCount: document.querySelectorAll('details').length,
+                    graphNodes: parsed[0]?.['@graph']?.length || 0
+                };
+            });
+
+            assert.strictEqual(geoMetrics.h1Count, 1, 'La guía GEO debe tener exactamente un H1');
+            assert.strictEqual(geoMetrics.hasAnswerLead, true, 'La guía debe iniciar con bloque answer-first');
+            assert(geoMetrics.tableCount >= 5, `La guía debe contener >= 5 tablas semánticas (${geoMetrics.tableCount})`);
+            assert(geoMetrics.detailsCount >= 8, `La guía debe contener >= 8 FAQs interactivas (${geoMetrics.detailsCount})`);
+            assert(geoMetrics.graphNodes >= 7, `El JSON-LD @graph de la guía debe tener >= 7 entidades (${geoMetrics.graphNodes})`);
+            assert.strictEqual(errors.length, 0, `Cero errores JS en consola: ${errors.join('; ')}`);
+
+            await page.close();
+        });
+
     } finally {
         if (browser) await browser.close();
     }

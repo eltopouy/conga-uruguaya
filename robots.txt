@@ -1,0 +1,68 @@
+# robots.txt — Conga Uruguaya Online (https://conga.servicioti.com.uy/)
+# RFC 9309. Contenido abierto para buscadores y motores generativos (GEO).
+
+User-agent: *
+Allow: /
+Disallow: /test/
+Disallow: /blogger/
+Disallow: /node_modules/
+
+# Motores de búsqueda y respuesta con IA (permitidos explícitamente)
+User-agent: Googlebot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Perplexity-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Claude-User
+Allow: /
+
+User-agent: Claude-SearchBot
+Allow: /
+
+User-agent: Applebot
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+User-agent: Meta-ExternalAgent
+Allow: /
+
+User-agent: DuckAssistBot
+Allow: /
+
+User-agent: YouBot
+Allow: /
+
+User-agent: Amazonbot
+Allow: /
+
+User-agent: MistralAI-User
+Allow: /
+
+User-agent: CCBot
+Allow: /
+
+Sitemap: https://conga.servicioti.com.uy/sitemap.xml

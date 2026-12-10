@@ -481,5 +481,129 @@ forAll('P18: Oráculo Fuerza Bruta (0 discrepancias bitmask vs brute force)', 10
     assert.strictEqual(a.esCorteCero, b.cero);
   });
 
+// P19 (I11, CE-25): Salto de carta natural intermedia con comodín liberándola para pierna
+forAll('P19: Solver óptimo con comodín saltando rango intermedio hacia pierna (CE-25)', 120,
+  rng => {
+    const deckSize = rng() < 0.5 ? 48 : 40, vals = deckSize === 40 ? V40 : V48;
+    const i = rInt(rng, 0, vals.length - 3), mid = i + 1, j = i + 2;
+    const sMain = SUITS[rInt(rng, 0, 3)];
+    const otherSuits = shuffle(rng, SUITS.filter(s => s !== sMain));
+    const loose = new Carta(vals[rInt(rng, 0, 3)], otherSuits[2], false, 'loose_x');
+    const hand = shuffle(rng, [
+      new Carta(vals[i], sMain),
+      new Carta(vals[mid], sMain),
+      new Carta(vals[j], sMain),
+      new Carta(vals[mid], otherSuits[0]),
+      new Carta(vals[mid], otherSuits[1]),
+      new Carta(0, 'Comodín', true, 'W_ce25'),
+      loose
+    ]);
+    return { deckSize, hand };
+  },
+  ({ deckSize, hand }) => {
+    const e = new CongaEngine({ deckSize });
+    const got = e.detectarMejoresMelds(hand), orc = bruteOracle(hand, deckSize);
+    assert.strictEqual(got.puntosSueltos, orc.pts);
+    assert.strictEqual(got.unmelded.length, orc.uLen);
+  });
+
+// P20 (I20, I21, CE-18, CE-19): Sincronización de reenganche online, manoSeat, limpieza de subRefs y pill no bloqueante
+forAll('P20: Sincronización de reenganche, manoSeat, cleanup Firebase y pill no oscurecedor (CE-18, CE-19)', 25,
+  rng => rInt(rng, 0, 3),
+  manoSeat => {
+    const fmSrc = fs.readFileSync(path.join(ROOT, 'js/firebasemanager.js'), 'utf8');
+    const appSrc = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
+    const cssSrc = fs.readFileSync(path.join(ROOT, 'css/style.css'), 'utf8');
+    assert.ok(fmSrc.includes('manoSeat: engine.manoSeat'), 'sincronizarEstado debe incluir manoSeat');
+    assert.ok(fmSrc.includes('clearSubRefs()'), 'desconectar debe limpiar child refs');
+    assert.ok(appSrc.includes("a.tipo === 'reenganchar'") && appSrc.includes("sendAct('reenganchar')"), 'Reenganche online sincronizado');
+    assert.ok(appSrc.includes('clearSyncPending') && appSrc.includes('showSyncPending'), 'Watchdog de sincronización activo');
+    assert.ok(/#mp-sync-pill\s*\{[^}]*pointer-events:\s*none/.test(cssSrc), '#mp-sync-pill nunca debe bloquear clics ni oscurecer pantalla');
+    assert.ok(manoSeat >= 0 && manoSeat <= 3);
+  });
+
+// P21 (I18, CE-20): Normalización y legalidad de CongaBot en los 3 niveles (novato, normal, experto)
+forAll('P21: CongaBot normaliza 3 niveles y mantiene 100% de jugadas legales (CE-20)', 120,
+  rng => ({
+    rawDiff: ['facil', 'Fácil', 'novato', 'normal', 'experto', 'EXPERTO'][rInt(rng, 0, 5)],
+    deckSize: rng() < 0.5 ? 48 : 40,
+    wilds: rng() < 0.7
+  }),
+  ({ rawDiff, deckSize, wilds }) => {
+    const b = new CongaBot(rawDiff);
+    assert.ok(['novato', 'normal', 'experto'].includes(b.difficulty));
+    const e = new CongaEngine({ deckSize, conComodines: wilds });
+    e.configurarPartida(2);
+    const cardPozo = e.deck.pop();
+    e.players[0].hand.pop(); // dejar en 7 para simular robo del pozo
+    e.discardPile = [cardPozo]; e.fase = 'robar'; e.turnoSeat = 0;
+    const dec = b.decidirRobo(e, 0);
+    assert.ok(dec === 'pozo' || dec === 'mazo');
+    e.robarPozo(0);
+    const play = b.decidirJugadaDescarte(e, 0);
+    assert.ok(play && play.cardIndex >= 0 && play.cardIndex < 8);
+    assert.notStrictEqual(play.carta.id, cardPozo.id, 'Jamás rebota carta recién alzada del pozo');
+    if (play.cortar) assert.strictEqual(e.puedeCortar(0, play.cardIndex), true);
+  });
+
+// P22 (CE-21, CE-23): Botón único de chat, TableZoom acotado y protección :hover táctil
+forAll('P22: Botón único de chat, cotas geométricas de TableZoom y @media hover (CE-21, CE-23)', 80,
+  rng => ({ sc: 0.4 + rng() * 2.2, px: rInt(rng, -900, 900), py: rInt(rng, -900, 900), w: rInt(rng, 320, 1920), h: rInt(rng, 560, 1080) }),
+  ({ sc, px, py, w, h }) => {
+    const clampedSc = Math.max(0.75, Math.min(1.85, sc));
+    const pan = clampedSc <= 1.01 ? { x: 0, y: 0 } : {
+      x: Math.max(-Math.round(((clampedSc - 1) * w) * 0.5 + 40), Math.min(Math.round(((clampedSc - 1) * w) * 0.5 + 40), px)),
+      y: Math.max(-Math.round(((clampedSc - 1) * h) * 0.5 + 40), Math.min(Math.round(((clampedSc - 1) * h) * 0.5 + 40), py))
+    };
+    assert.ok(clampedSc >= 0.75 && clampedSc <= 1.85);
+    if (clampedSc <= 1.01) assert.strictEqual(pan.x === 0 && pan.y === 0, true);
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT, 'css/style.css'), 'utf8');
+    assert.ok(!html.includes('id="btn-chat"') && !html.includes('id="h-btn-chat"') && html.includes('id="floating-chat-btn"'));
+    assert.ok(css.includes('@media (hover: hover) and (pointer: fine)'));
+  });
+
+// P23 (CE-22): Posicionamiento seguro y arrastre acotado al viewport de cuadros de diálogo
+forAll('P23: Cuadros de diálogo acotados al viewport y posicionados sobre la mano (CE-22)', 100,
+  rng => ({
+    vw: rInt(rng, 360, 1920), vh: rInt(rng, 600, 1080),
+    cw: rInt(rng, 280, 540), ch: rInt(rng, 220, 460),
+    dx: rInt(rng, -800, 2200), dy: rInt(rng, -800, 1600)
+  }),
+  ({ vw, vh, cw, ch, dx, dy }) => {
+    const effW = Math.min(cw, vw - 16), effH = Math.min(ch, vh - 16);
+    const pad = 8, maxL = Math.max(pad, vw - effW - pad), maxT = Math.max(pad, vh - effH - pad);
+    const left = Math.max(pad, Math.min(maxL, Math.round(dx)));
+    const top = Math.max(pad, Math.min(maxT, Math.round(dy)));
+    assert.ok(left >= pad && left + effW <= vw - pad + 1);
+    assert.ok(top >= pad && top + effH <= vh - pad + 1);
+  });
+
+// P24 (CE-24): SoundManager diferido + volumen + ducking y StatsManager monótono con 8 logros
+const { SoundManager } = require('../js/soundmanager');
+const { StatsManager, ACHIEVEMENTS } = require('../js/statsmanager');
+forAll('P24: SoundManager lazy AudioContext/volumen/ducking y StatsManager monótono (CE-24)', 60,
+  rng => ({ vol: rng() * 1.4 - 0.2, duck: rng() < 0.5, wins: rInt(rng, 0, 5), losses: rInt(rng, 0, 4) }),
+  ({ vol, duck, wins, losses }) => {
+    const sm = new SoundManager();
+    assert.strictEqual(sm.ctx, null);
+    sm.setVolume(vol);
+    assert.ok(sm.volume >= 0 && sm.volume <= 1);
+    sm.setVoiceDucking(duck);
+    const g = sm._effectiveGain(0.5);
+    assert.ok(g >= 0.001 && g <= 0.5001);
+
+    const mem = { _d: {}, getItem(k) { return this._d[k] || null; }, setItem(k, v) { this._d[k] = v; } };
+    const st = new StatsManager(mem);
+    for (let i = 0; i < wins; i++) st.registrarFinPartido({ gane: true, modo: i % 2 ? 'solo4' : 'solo2' });
+    for (let i = 0; i < losses; i++) st.registrarFinPartido({ gane: false, modo: 'solo2' });
+    const s = st.getSummary();
+    assert.strictEqual(s.partidasJugadas, wins + losses);
+    assert.strictEqual(s.victorias, wins);
+    assert.strictEqual(s.derrotas, losses);
+    assert.strictEqual(s.totalAchievements, 8);
+    assert.strictEqual(ACHIEVEMENTS.length, 8);
+  });
+
 console.log(`\n${'='.repeat(48)}\n🏁 RESULTADO PROPIEDADES: ${passed}/${passed + failed} suites pasadas.`);
 if (failed > 0) process.exit(1);

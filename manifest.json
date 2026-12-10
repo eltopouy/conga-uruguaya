@@ -1,12 +1,17 @@
 {
   "name": "Conga Uruguaya Premium",
   "short_name": "Conga",
-  "description": "El auténtico juego de cartas Conga con cartas españolas, Inteligencia Artificial y Multijugador",
+  "description": "Conga Uruguaya online gratis y sin publicidad: baraja española de 40 o 48 cartas con comodines, IA en 3 niveles, rueda de 4 jugadores y salas online con chat y voz.",
+  "lang": "es-UY",
+  "dir": "ltr",
+  "id": "/",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#05140b",
   "theme_color": "#0e381e",
   "orientation": "any",
+  "categories": ["games", "entertainment"],
   "icons": [
     {
       "src": "assets/icons/icon-192.png",
@@ -16,7 +21,17 @@
     {
       "src": "assets/icons/icon-512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "assets/icons/og-conga-uruguaya.jpg",
+      "sizes": "1200x630",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "Conga Uruguaya Online con baraja española"
     }
   ]
 }
