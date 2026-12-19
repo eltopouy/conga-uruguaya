@@ -15,3 +15,10 @@ blogger/
 serviceAccount*.json
 *secret*
 
+
+# Security: local credentials & secrets
+!.env.example
+token*.json
+client_secret*.json
+cookies.txt
+credentials/

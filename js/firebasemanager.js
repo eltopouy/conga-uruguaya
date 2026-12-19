@@ -11,9 +11,26 @@ const firebaseConfig = {
 };
 
 let db = null;
+let auth = null;
+let _authPromise = null;
 if (typeof firebase !== 'undefined' && firebase.initializeApp) {
-  try { firebase.initializeApp(firebaseConfig); db = typeof firebase.database === 'function' ? firebase.database() : null; }
+  try {
+    firebase.initializeApp(firebaseConfig);
+    db = typeof firebase.database === 'function' ? firebase.database() : null;
+    auth = typeof firebase.auth === 'function' ? firebase.auth() : null;
+  }
   catch (e) { console.warn("Firebase:", e); }
+}
+
+function ensureAuth() {
+  if (!auth) return Promise.resolve(null);
+  if (auth.currentUser) return Promise.resolve(auth.currentUser.uid);
+  if (!_authPromise) {
+    _authPromise = auth.signInAnonymously()
+      .then(cred => cred?.user?.uid || auth.currentUser?.uid || null)
+      .catch(err => { console.warn("Firebase Auth:", err?.message || err); _authPromise = null; return null; });
+  }
+  return _authPromise;
 }
 
 let miRol = null, miSeat = 0, codigoSalaActual = null, roomRef = null, hb = null;
@@ -33,21 +50,33 @@ const FirebaseManager = {
 
   escucharSalasPublicas: cb => {
     if (!db) return;
-    db.ref('salas').orderByChild('estado').equalTo('esperando').on('value', s => {
-      const res = [];
-      s.exists() && s.forEach(ch => { const d = ch.val(); if (d?.publica && d.juego === 'conga') res.push({ id: ch.key, ...d }); });
-      cb(res);
+    ensureAuth().then(uid => {
+      if (auth && !uid) return;
+      db.ref('salas_publicas').orderByChild('estado').equalTo('esperando').on('value', s => {
+        const res = [];
+        s.exists() && s.forEach(ch => { const d = ch.val(); if (d?.juego === 'conga') res.push({ id: ch.key, ...d }); });
+        cb(res);
+      });
     });
   },
 
   crearSala: async (host, maxJ = 2, pub = true, cfg = {}) => {
     if (!db) throw new Error("Firebase no disponible");
+    const uid = await ensureAuth();
+    if (auth && !uid) throw new Error("No se pudo autenticar con Firebase");
     const codigo = genCode(); codigoSalaActual = codigo; miRol = 'creador'; miSeat = 0; roomRef = db.ref(`salas/${codigo}`);
-    await roomRef.set({
+    const payload = {
       juego: 'conga', codigo, creador: host, maxJugadores: maxJ, publica: pub, estado: 'esperando', creadaEn: Date.now(),
       config: { limitePuntos: cfg.limitePuntos || 100, deckSize: cfg.deckSize || 48, conComodines: cfg.conComodines !== false, limiteCorte: cfg.limiteCorte || 5, permitirReenganche: cfg.permitirReenganche !== false },
-      jugadores: [{ seat: 0, name: host, id: 'host_' + Date.now(), ready: true }]
-    });
+      jugadores: [{ seat: 0, name: host, id: uid || ('host_' + Date.now()), ready: true }]
+    };
+    if (uid) { payload.ownerUid = uid; payload.miembros = { [uid]: true }; }
+    await roomRef.set(payload);
+    if (pub) {
+      const pubRef = db.ref(`salas_publicas/${codigo}`);
+      pubRef.set({ codigo, juego: 'conga', estado: 'esperando', creadorName: host, maxJugadores: maxJ, ownerUid: uid || '', creadaEn: payload.creadaEn }).catch(noop);
+      try { pubRef.onDisconnect().remove(); } catch (_) {}
+    }
     try { roomRef.onDisconnect().update({ estado: 'finalizado' }); } catch (_) {}
     FirebaseManager._iniciarHeartbeat();
     return { codigo, seat: 0 };
@@ -55,6 +84,8 @@ const FirebaseManager = {
 
   unirseSala: async (codigo, nom) => {
     if (!db) throw new Error("Firebase no disponible");
+    const uid = await ensureAuth();
+    if (auth && !uid) throw new Error("No se pudo autenticar con Firebase");
     codigo = (codigo || '').trim().toUpperCase();
     const ref = db.ref(`salas/${codigo}`), snap = await ref.once('value');
     if (!snap.exists()) throw new Error("Sala inexistente.");
@@ -63,8 +94,10 @@ const FirebaseManager = {
     const jugs = sala.jugadores || [];
     if (jugs.length >= sala.maxJugadores) throw new Error("Sala llena.");
     const seat = jugs.length;
-    jugs.push({ seat, name: nom, id: 'guest_' + Date.now(), ready: true });
-    await ref.update({ jugadores: jugs });
+    jugs.push({ seat, name: nom, id: uid || ('guest_' + Date.now()), ready: true });
+    const upd = { jugadores: jugs };
+    if (uid) upd[`miembros/${uid}`] = true;
+    await ref.update(upd);
     codigoSalaActual = codigo; miRol = 'invitado'; miSeat = seat; roomRef = ref;
     FirebaseManager._iniciarHeartbeat();
     return { codigo, seat, sala };
@@ -76,6 +109,7 @@ const FirebaseManager = {
     const jugs = sala?.jugadores || [{ seat: 0, name: engine.config.nombreJugador || "TÚ" }];
     engine.configurarPartida(jugs.length);
     jugs.forEach((j, i) => { if (engine.players[i]) { engine.players[i].name = j.name; engine.players[i].isBot = false; } });
+    if (codigoSalaActual) db?.ref(`salas_publicas/${codigoSalaActual}`)?.remove().catch(noop);
     await roomRef.update({ estado: 'jugando', iniciadaEn: Date.now() });
     FirebaseManager.sincronizarEstado(engine);
   },
@@ -127,6 +161,7 @@ const FirebaseManager = {
   desconectar: () => {
     clearInterval(hb); hb = null;
     clearSubRefs();
+    if (miRol === 'creador' && codigoSalaActual) db?.ref(`salas_publicas/${codigoSalaActual}`)?.remove().catch(noop);
     if (roomRef) { if (miRol === 'creador') roomRef.update({ estado: 'finalizado' }).catch(noop); try { roomRef.off(); } catch (_) {} roomRef = null; }
     codigoSalaActual = miRol = null;
   }
