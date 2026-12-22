@@ -49,14 +49,17 @@ const FirebaseManager = {
   isAvailable: () => !!db,
 
   escucharSalasPublicas: cb => {
-    if (!db) return;
+    if (!db) { cb?.([], new Error('Firebase no disponible')); return; }
     ensureAuth().then(uid => {
-      if (auth && !uid) return;
+      if (auth && !uid) { cb?.([], new Error('No se pudo autenticar')); return; }
       db.ref('salas_publicas').orderByChild('estado').equalTo('esperando').on('value', s => {
         const res = [];
-        s.exists() && s.forEach(ch => { const d = ch.val(); if (d?.juego === 'conga') res.push({ id: ch.key, ...d }); });
+        s.exists() && s.forEach(ch => {
+          const d = ch.val();
+          if (d?.juego === 'conga') res.push({ id: ch.key, ...d, creador: d.creador || d.creadorName || 'Anfitrión' });
+        });
         cb(res);
-      });
+      }, err => cb?.([], err));
     });
   },
 
@@ -74,7 +77,7 @@ const FirebaseManager = {
     await roomRef.set(payload);
     if (pub) {
       const pubRef = db.ref(`salas_publicas/${codigo}`);
-      pubRef.set({ codigo, juego: 'conga', estado: 'esperando', creadorName: host, maxJugadores: maxJ, ownerUid: uid || '', creadaEn: payload.creadaEn }).catch(noop);
+      pubRef.set({ codigo, juego: 'conga', estado: 'esperando', creador: host, creadorName: host, maxJugadores: maxJ, ownerUid: uid || '', creadaEn: payload.creadaEn }).catch(noop);
       try { pubRef.onDisconnect().remove(); } catch (_) {}
     }
     try { roomRef.onDisconnect().update({ estado: 'finalizado' }); } catch (_) {}
@@ -90,14 +93,25 @@ const FirebaseManager = {
     const ref = db.ref(`salas/${codigo}`), snap = await ref.once('value');
     if (!snap.exists()) throw new Error("Sala inexistente.");
     const sala = snap.val();
+    if (sala.juego && sala.juego !== 'conga') throw new Error("Ese código pertenece a otro juego.");
     if (sala.estado !== 'esperando') throw new Error("Partida ya iniciada o finalizada.");
-    const jugs = sala.jugadores || [];
-    if (jugs.length >= sala.maxJugadores) throw new Error("Sala llena.");
-    const seat = jugs.length;
-    jugs.push({ seat, name: nom, id: uid || ('guest_' + Date.now()), ready: true });
-    const upd = { jugadores: jugs };
-    if (uid) upd[`miembros/${uid}`] = true;
-    await ref.update(upd);
+    if (uid && sala.ownerUid === uid) throw new Error("Ya sos el anfitrión de esta sala.");
+    const maxJ = sala.maxJugadores || 2;
+    let seat = -1, txErr = null;
+    const txRes = await ref.child('jugadores').transaction(curr => {
+      const list = Array.isArray(curr) ? curr.slice() : [];
+      if (uid) {
+        const existing = list.findIndex(j => j?.id === uid);
+        if (existing !== -1) { seat = existing; return list; }
+      }
+      if (list.length >= maxJ) { txErr = new Error("Sala llena."); return; }
+      seat = list.length;
+      list.push({ seat, name: nom, id: uid || ('guest_' + Date.now()), ready: true });
+      return list;
+    });
+    if (txErr) throw txErr;
+    if (!txRes.committed || seat < 0) throw new Error("No se pudo unir a la sala.");
+    if (uid) await ref.child(`miembros/${uid}`).set(true);
     codigoSalaActual = codigo; miRol = 'invitado'; miSeat = seat; roomRef = ref;
     FirebaseManager._iniciarHeartbeat();
     return { codigo, seat, sala };
@@ -107,17 +121,29 @@ const FirebaseManager = {
     if (miRol !== 'creador' || !roomRef) return;
     const sala = (await roomRef.once('value')).val();
     const jugs = sala?.jugadores || [{ seat: 0, name: engine.config.nombreJugador || "TÚ" }];
-    engine.configurarPartida(jugs.length);
+    engine.configurarPartida(jugs.length, sala?.config || {});
     jugs.forEach((j, i) => { if (engine.players[i]) { engine.players[i].name = j.name; engine.players[i].isBot = false; } });
-    if (codigoSalaActual) db?.ref(`salas_publicas/${codigoSalaActual}`)?.remove().catch(noop);
+    if (codigoSalaActual) {
+      const pubRef = db?.ref(`salas_publicas/${codigoSalaActual}`);
+      try { pubRef?.onDisconnect?.().cancel?.(); } catch (_) {}
+      pubRef?.remove?.().catch(noop);
+    }
     await roomRef.update({ estado: 'jugando', iniciadaEn: Date.now() });
-    FirebaseManager.sincronizarEstado(engine);
+    await FirebaseManager.sincronizarEstado(engine);
   },
 
   sincronizarEstado: async engine => {
     if (miRol !== 'creador' || !roomRef) return;
     const topD = engine.discardPile.length ? engine.discardPile[engine.discardPile.length - 1] : null, c = engine.corteInfo;
     await roomRef.child('estadoJuego').set({
+      partidaToken: engine.partidaToken || 1,
+      config: {
+        limitePuntos: engine.config.limitePuntos || 100,
+        deckSize: engine.config.deckSize || 48,
+        conComodines: engine.config.conComodines !== false,
+        limiteCorte: engine.config.limiteCorte || 5,
+        permitirReenganche: engine.config.permitirReenganche !== false
+      },
       rondaActual: engine.rondaActual, manoSeat: engine.manoSeat, turnoSeat: engine.turnoSeat, fase: engine.fase, deckCount: engine.deck.length,
       topDiscard: serC(topD), discardPile: serL(engine.discardPile), ultimoCortador: engine.ultimoCortador,
       resultadoRonda: engine.resultadoRonda, partidoFinalizado: engine.partidoFinalizado, ganadorPartido: engine.ganadorPartido, ts: Date.now(),

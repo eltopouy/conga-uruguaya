@@ -23,7 +23,7 @@ class ChatManager {
     Object.assign(this, {
       isOpen: false, unreadCount: 0, messages: [], listenersAttached: false, chatSubscriptionActive: false,
       habilitado: false, botResponses: BOT_RESPONSES, genericBotReplies: GENERIC_REPLIES,
-      voice: { active: false, connecting: false, muted: false, deafened: false, localStream: null, peerConnection: null, audioContext: null, animFrameId: null, remoteAnimFrameId: null, isSpeaking: false, participants: {} }
+      voice: { active: false, connecting: false, muted: false, deafened: false, localStream: null, peerConnection: null, audioContext: null, animFrameId: null, remoteAnimFrameId: null, isSpeaking: false, participants: {}, pendingOffer: null, pendingAnswer: null, pendingIce: [] }
     });
   }
 
@@ -62,6 +62,7 @@ class ChatManager {
 
   conectarSalaOnline(code) {
     this.chatSubscriptionActive = false; this.limpiarMensajes();
+    Object.assign(this.voice, { pendingOffer: null, pendingAnswer: null, pendingIce: [] });
     if ($('chat-room-badge')) $('chat-room-badge').innerText = code ? `Sala: ${code}` : 'Sala';
     this._updUI();
     const fm = FM(); if (!fm?.isAvailable() || !code) return;
@@ -71,8 +72,16 @@ class ChatManager {
       this.voice.participants = p || {};
       if (this.voice.active) { const n = Object.keys(this.voice.participants).length; this._vUI(`En llamada (${n}) 🟢`, 'connected'); }
     });
-    fm.escucharOfertaVoz(d => this.voice.active && d.fromSeat !== fm.getMiSeat() && d.sdp && this._onOffer(d.sdp));
-    fm.escucharRespuestaVoz(d => this.voice.active && d.fromSeat !== fm.getMiSeat() && d.sdp && this._onAnswer(d.sdp));
+    fm.escucharOfertaVoz(d => {
+      if (!d?.sdp || d.fromSeat === fm.getMiSeat()) return;
+      if (this.voice.peerConnection && this.voice.active) this._onOffer(d.sdp);
+      else this.voice.pendingOffer = d.sdp;
+    });
+    fm.escucharRespuestaVoz(d => {
+      if (!d?.sdp || d.fromSeat === fm.getMiSeat()) return;
+      if (this.voice.peerConnection && this.voice.active) this._onAnswer(d.sdp);
+      else this.voice.pendingAnswer = d.sdp;
+    });
   }
 
   toggleChat() { this.isOpen ? this.cerrarChat() : this.abrirChat(); }
@@ -81,8 +90,9 @@ class ChatManager {
   _setOpen(open) {
     this.isOpen = open;
     if (open) this.unreadCount = 0;
-    const d = $('chat-drawer');
+    const d = $('chat-drawer'), fb = $('floating-chat-btn');
     if (d) { d.style.display = open ? 'flex' : 'none'; d.classList.toggle('chat-drawer-open', open); }
+    fb?.setAttribute?.('aria-expanded', open ? 'true' : 'false');
     this._updUI();
     if (open) { setTimeout(() => $('chat-input-field')?.focus(), 150); const c = $('chat-messages-container'); if (c) c.scrollTop = c.scrollHeight; }
   }
@@ -148,8 +158,10 @@ class ChatManager {
   async toggleLlamadaVoz() { this.voice.active ? this.colgarLlamadaVoz() : await this.iniciarLlamadaVoz(); }
 
   async iniciarLlamadaVoz() {
-    if (!navigator.mediaDevices?.getUserMedia) return alert("Sin soporte de voz.");
+    const notify = msg => (win?.showToast ? win.showToast(msg, 3000) : alert(msg));
+    if (!navigator.mediaDevices?.getUserMedia) return notify("Sin soporte de voz en este navegador.");
     const v = this.voice;
+    if (v.connecting || v.active) return;
     try {
       v.connecting = true; this._vUI("Conectando...", "connecting");
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
@@ -161,26 +173,67 @@ class ChatManager {
         FM().registrarParticipanteVoz(s, { name: win.engine?.players?.[s]?.name || `Jugador ${s}`, speaking: false });
         await this._connectP2P(); this._vUI("En llamada 🟢", "connected");
       } else this._vUI("Audio OK 🟢", "connected");
-    } catch (_) { v.active = v.connecting = false; this._vUI("Sin micrófono", "disconnected"); alert("No se pudo acceder al micrófono."); }
+    } catch (_) {
+      v.localStream?.getTracks().forEach(t => t.stop());
+      v.peerConnection?.close();
+      try { v.audioContext?.close(); } catch (_) {}
+      cancelAnimationFrame(v.animFrameId); cancelAnimationFrame(v.remoteAnimFrameId);
+      Object.assign(v, { localStream: null, peerConnection: null, audioContext: null, animFrameId: null, remoteAnimFrameId: null, active: false, connecting: false, isSpeaking: false });
+      win?.sound?.setVoiceDucking?.(false);
+      this._vUI("Sin micrófono", "disconnected");
+      notify("No se pudo acceder al micrófono.");
+    }
     this._vBtns(); this._updUI();
+  }
+
+  async _flushPendingIce() {
+    const v = this.voice, pc = v.peerConnection;
+    if (!pc?.remoteDescription || !v.pendingIce.length) return;
+    const queued = v.pendingIce.splice(0);
+    for (const c of queued) {
+      try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch (_) {}
+    }
   }
 
   async _connectP2P() {
     const v = this.voice, fm = FM(), pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] });
-    v.peerConnection = pc;
+    v.peerConnection = pc; v.pendingIce = [];
     v.localStream?.getAudioTracks().forEach(t => pc.addTrack(t, v.localStream));
     pc.ontrack = ev => { const a = $('webrtc-remote-audio'); if (a && ev.streams[0]) { a.srcObject = ev.streams[0]; a.play().catch(() => {}); this._vad(ev.streams[0], true); } };
     pc.onicecandidate = e => e.candidate && fm?.enviarCandidatoIceVoz(e.candidate.toJSON());
     const s = fm.getMiSeat();
-    fm.escucharCandidatosIceVoz(s === 0 ? 1 : 0, c => c && v.peerConnection?.addIceCandidate(new RTCIceCandidate(c)).catch(() => {}));
-    if (s === 0) { const off = await pc.createOffer(); await pc.setLocalDescription(off); fm.enviarOfertaVoz(off); }
+    fm.escucharCandidatosIceVoz(s === 0 ? 1 : 0, c => {
+      if (!c) return;
+      if (v.peerConnection?.remoteDescription) v.peerConnection.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+      else v.pendingIce.push(c);
+    });
+    if (s === 0) {
+      const off = await pc.createOffer(); await pc.setLocalDescription(off); fm.enviarOfertaVoz(off);
+      if (v.pendingAnswer) { const ans = v.pendingAnswer; v.pendingAnswer = null; await this._onAnswer(ans); }
+    } else if (v.pendingOffer) {
+      const off = v.pendingOffer; v.pendingOffer = null; await this._onOffer(off);
+    }
   }
 
   async _onOffer(sdp) {
-    if (!this.voice.peerConnection) return;
-    try { await this.voice.peerConnection.setRemoteDescription(new RTCSessionDescription(sdp)); const ans = await this.voice.peerConnection.createAnswer(); await this.voice.peerConnection.setLocalDescription(ans); FM()?.enviarRespuestaVoz(ans); } catch (_) {}
+    const pc = this.voice.peerConnection;
+    if (!pc || pc.signalingState === 'closed') return;
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      await this._flushPendingIce();
+      const ans = await pc.createAnswer();
+      await pc.setLocalDescription(ans);
+      FM()?.enviarRespuestaVoz(ans);
+    } catch (_) {}
   }
-  async _onAnswer(sdp) { try { await this.voice.peerConnection?.setRemoteDescription(new RTCSessionDescription(sdp)); } catch (_) {} }
+  async _onAnswer(sdp) {
+    const pc = this.voice.peerConnection;
+    if (!pc || pc.signalingState !== 'have-local-offer') return;
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      await this._flushPendingIce();
+    } catch (_) {}
+  }
 
   toggleSilenciarMic() {
     const v = this.voice; if (!v.localStream) return;
@@ -198,7 +251,7 @@ class ChatManager {
     v.localStream?.getTracks().forEach(t => t.stop()); v.peerConnection?.close();
     try { v.audioContext?.close(); } catch (_) {}
     cancelAnimationFrame(v.animFrameId); cancelAnimationFrame(v.remoteAnimFrameId); // Fix CE-17
-    Object.assign(v, { localStream: null, peerConnection: null, audioContext: null, animFrameId: null, remoteAnimFrameId: null, active: false, connecting: false, isSpeaking: false });
+    Object.assign(v, { localStream: null, peerConnection: null, audioContext: null, animFrameId: null, remoteAnimFrameId: null, active: false, connecting: false, isSpeaking: false, pendingOffer: null, pendingAnswer: null, pendingIce: [] });
     win?.sound?.setVoiceDucking?.(false);
     if (isMP()) { FM().removerParticipanteVoz(FM().getMiSeat()); FM().limpiarSenalesVoz(); }
     this._vUI("Voz off", "disconnected"); this._vBtns(); this._updUI();
@@ -209,6 +262,7 @@ class ChatManager {
     try {
       const AC = win.AudioContext || win.webkitAudioContext; if (!AC) return;
       const v = this.voice, ctx = v.audioContext || new AC(); v.audioContext = ctx;
+      if (ctx.state === 'suspended') ctx.resume?.().catch(() => {});
       const an = ctx.createAnalyser(); an.fftSize = 512; an.smoothingTimeConstant = 0.4;
       ctx.createMediaStreamSource(stream).connect(an);
       const data = new Uint8Array(an.frequencyBinCount); let streak = 0;

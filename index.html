@@ -249,7 +249,7 @@
         <button id="btn-salir" class="btn-icon btn-salir" aria-label="Salir al lobby">🚪</button>
       </div>
       <div id="mobile-menu-container">
-        <button id="btn-menu-hamburguesa" class="btn-icon btn-hamburger" aria-label="Menú">☰</button>
+        <button id="btn-menu-hamburguesa" class="btn-icon btn-hamburger" aria-label="Menú" aria-expanded="false">☰</button>
         <div id="dropdown-menu-hamburguesa" class="hamburger-dropdown">
           <button class="hamburger-item" id="h-btn-marcador">📊 Marcador</button>
           <button class="hamburger-item" id="h-btn-stats">🏆 Estadísticas y Logros</button>
@@ -267,9 +267,9 @@
       <section id="opponents-area"></section>
 
       <main id="center-table">
-        <div class="pile-container" id="stock-pile-container"><div class="card-pile deck-pile" id="deck-pile-element"></div></div>
+        <div class="pile-container" id="stock-pile-container"><div class="card-pile deck-pile" id="deck-pile-element" role="button" tabindex="0" aria-label="Robar carta del mazo"></div></div>
         <div class="pile-container" id="discard-pile-container">
-          <div class="card-pile discard-pile-card" id="discard-pile-element"></div>
+          <div class="card-pile discard-pile-card" id="discard-pile-element" role="button" tabindex="0" aria-label="Pozo de descarte"></div>
           <button type="button" id="pozo-count-pill" class="pozo-count-pill hidden" title="Ver últimas cartas del pozo">♻️ 0</button>
           <div id="pozo-history-popover" class="pozo-history-popover">
             <span class="muted">Últimos descartes:</span>
@@ -286,7 +286,7 @@
         <div id="table-melds-container"></div>
       </section>
 
-      <div id="turn-status-banner"><span id="turn-icon">⏳</span><span id="turn-text">Iniciando...</span></div>
+      <div id="turn-status-banner" aria-live="polite"><span id="turn-icon">⏳</span><span id="turn-text">Iniciando...</span></div>
       <section id="player-hand-container"><div class="hand-fan" id="player-hand-fan"></div></section>
     </div>
 
@@ -307,7 +307,7 @@
     <button id="btn-siguiente-mano">🃏 Siguiente Mano (3s)</button>
     <div id="floating-speech-bubbles-container"></div>
 
-    <button id="floating-chat-btn" class="floating-chat-trigger" aria-label="Chat">
+    <button id="floating-chat-btn" class="floating-chat-trigger" aria-label="Chat" aria-expanded="false">
       <span class="chat-icon">💬</span>
       <span id="chat-status-dot" class="chat-status-dot dot-verde"></span>
       <span id="chat-unread-badge" class="chat-unread-badge hidden">0</span>
@@ -438,7 +438,7 @@
       <label class="field-row"><span>Mazo:</span><select id="cfg-deck-size" class="modal-input"><option value="48" selected>48 Cartas</option><option value="40">40 Cartas (sin 8/9)</option></select></label>
       <label class="field-row"><span>Comodines:</span><input type="checkbox" id="cfg-comodines" checked class="field-check"></label>
       <label class="field-row"><span>Sonido:</span><input type="checkbox" id="cfg-sonido" checked class="field-check"></label>
-      <label class="field-row"><span>Volumen:</span><input type="range" id="cfg-volumen" min="0" max="100" value="85"></label>
+      <label class="field-row"><span>Volumen:</span><span class="cfg-vol-wrap"><input type="range" id="cfg-volumen" min="0" max="100" value="85"><span id="cfg-volumen-val" class="cfg-vol-val">85%</span></span></label>
       <label class="field-row"><span>Ver puntos:</span><input type="checkbox" id="cfg-mostrar-puntos" class="field-check"></label>
     </div>
     <div class="modal-footer"><button class="btn-action btn-primary-action" id="btn-guardar-config">Guardar</button></div>
@@ -455,6 +455,7 @@
     <div class="modal-body" id="fin-ronda-body"></div>
     <div class="modal-footer stack">
       <button class="btn-action btn-full btn-reeng" id="btn-reenganchar">🔄 Reengancharse</button>
+      <button class="btn-action btn-primary-action btn-full hidden" id="btn-revancha">🔄 Revancha</button>
       <button class="btn-action btn-cut-action btn-full btn-fin-next" id="btn-cerrar-fin-ronda">🃏 Siguiente Mano</button>
     </div>
   </div></div>
@@ -465,6 +466,7 @@
       <div id="form-crear-sala" class="stack hidden">
         <label class="lbl" for="input-crear-nombre">👤 Apodo:</label>
         <input id="input-crear-nombre" class="modal-input modal-input-gold" placeholder="Anfitrión..." maxlength="15">
+        <label class="field-row"><span>Sala pública (visible en lobby):</span><input type="checkbox" id="chk-sala-publica" checked class="field-check"></label>
         <button class="btn-action btn-primary-action btn-full" id="btn-confirmar-crear">🚀 Crear Sala</button>
       </div>
       <div id="form-unirse-sala" class="stack hidden">
@@ -476,7 +478,7 @@
       </div>
       <div id="info-sala-espera" class="hidden" style="text-align:center;">
         <div class="muted">Código de Sala:</div>
-        <div id="sala-codigo-display" class="sala-code"></div>
+        <div id="sala-codigo-display" class="sala-code" title="Tocá para copiar código"></div>
         <button type="button" class="btn-action btn-full" id="btn-compartir-sala" style="margin-bottom:8px;">📤 Compartir Enlace de Invitación</button>
         <div id="sala-lista-jugadores" class="stack-tight"></div>
         <button class="btn-action btn-cut-action btn-full hidden" id="btn-host-iniciar">¡Comenzar!</button>

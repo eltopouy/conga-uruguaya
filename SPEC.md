@@ -15,7 +15,7 @@ Simulador web progresivo (PWA) de **Conga Uruguaya** gratuito y sin publicidad (
 - [js/firebasemanager.js](file:///C:/Users/Andrés/.gemini/antigravity/scratch/conga_uruguaya/js/firebasemanager.js) — Salas públicas/privadas bajo `/salas` (`juego: 'conga'`), sincronización de `manoSeat`, rastreo/limpieza de referencias hijas (`subRefs`) en `desconectar()` y señalización WebRTC.
 - [js/chatmanager.js](file:///C:/Users/Andrés/.gemini/antigravity/scratch/conga_uruguaya/js/chatmanager.js) — Chat unificado en `#floating-chat-btn`, indicador tricolor, llamada WebRTC con VAD dual y activación de voice ducking en `SoundManager`.
 - [js/soundmanager.js](file:///C:/Users/Andrés/.gemini/antigravity/scratch/conga_uruguaya/js/soundmanager.js) — Síntesis procedural Web Audio API con instanciación diferida (`_ensureCtx`), volumen persistente (`conga_sound_v1`) y atenuación durante llamadas de voz.
-- [sw.js](file:///C:/Users/Andrés/.gemini/antigravity/scratch/conga_uruguaya/sw.js) y [manifest.json](file:///C:/Users/Andrés/.gemini/antigravity/scratch/conga_uruguaya/manifest.json) — PWA offline (`conga-uruguaya-v15`) con precaché completo incluyendo guía y banner Open Graph `1200×630`.
+- [sw.js](file:///C:/Users/Andrés/.gemini/antigravity/scratch/conga_uruguaya/sw.js) y [manifest.json](file:///C:/Users/Andrés/.gemini/antigravity/scratch/conga_uruguaya/manifest.json) — PWA offline (`conga-uruguaya-v16`, registrado en `js/app.js`) con estrategia network-first para shell HTML/JS/CSS/JSON y cache-first para activos estáticos, exclusión de `gstatic.com` y precaché completo incluyendo guía y banner Open Graph `1200×630`.
 
 ## 3. Reglas Clave Implementadas
 - **Reparto:** `7` cartas a cada jugador activo y `8va` carta al `mano`; pozo inicia vacío en `fase = 'descartar'`.
@@ -26,7 +26,7 @@ Simulador web progresivo (PWA) de **Conga Uruguaya** gratuito y sin publicidad (
 ## 4. Verificación Automatizada
 - [INVARIANTS.md](file:///C:/Users/Andrés/.gemini/antigravity/scratch/conga_uruguaya/INVARIANTS.md) — Catálogo de `26` invariantes formales (`I1..I26`) y `25` contraejemplos corregidos (`CE-1..CE-25`).
 - Scripts en `package.json`:
-  - `npm test` — Ejecuta `conga.test.js` (`38` unit tests), `e2e.test.js` (`9` E2E), `properties.test.js` (`24` suites de propiedades generativas), `invariants.test.js` (`6` demostraciones exhaustivas sobre `16,342` estados finitos), `check_inconsistencies.js` (`7` auditorías DOM/SW) y `check_geo.js` (`11` auditorías GEO/SEO).
-  - `npm run test:bench` — Benchmark comparativo del solver bitmask (`>140x` a `>390x` speedup).
-  - `npm run test:browser` — Suite Playwright Chromium (`29` pruebas en navegador real).
+  - `npm test` — Ejecuta `conga.test.js` (`38` unit tests), `e2e.test.js` (`9` E2E), `properties.test.js` (`25` suites de propiedades generativas), `invariants.test.js` (`6` demostraciones exhaustivas sobre `16,342` estados finitos), `check_inconsistencies.js` (`7` auditorías DOM/SW) y `check_geo.js` (`11` auditorías GEO/SEO).
+  - `npm run test:bench` — Benchmark comparativo del solver bitmask (`>140x` a `>530x` speedup).
+  - `npm run test:browser` — Suite Playwright Chromium (`30` pruebas en navegador real).
   - `npm run test:all` — Ejecución integral de todas las suites.

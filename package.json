@@ -1,6 +1,6 @@
 {
   "name": "conga-uruguaya",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Simulador de Conga Uruguaya Online Gratis sin Publicidad: Baraja Española (40/48 + Comodines), IA en 3 niveles, Multijugador con Voz WebRTC y PWA Offline",
   "main": "js/app.js",
   "scripts": {

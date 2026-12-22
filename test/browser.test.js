@@ -1418,6 +1418,90 @@ const assert = require('assert');
             await page.close();
         });
 
+        // TEST 30: Sync config/token en invitado, umbral marcador dinámico, fin de partido y mejoras UX
+        await runTest('Guest sincroniza config (40c/50pts), marcador dinámico 80%, cierre de partida y volumen en vivo', async () => {
+            const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+            await page.route('**/*.firebaseio.com/**', route => route.abort());
+            await page.goto(filePath, { waitUntil: 'domcontentloaded' });
+
+            // 1. Volumen en vivo
+            await page.click('#btn-start-1v1');
+            await page.waitForTimeout(200);
+            await page.click('#btn-config');
+            await page.waitForTimeout(150);
+            await page.$eval('#cfg-volumen', el => { el.value = '42'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+            const volLabel = await page.innerText('#cfg-volumen-val');
+            assert.strictEqual(volLabel, '42%', 'El indicador de volumen debe actualizarse en vivo');
+            await page.click('#modal-config .modal-close-btn');
+
+            // 2. Fin de partido en singleplayer muestra Revancha + Volver al Lobby
+            const endBtns = await page.evaluate(() => {
+                window.engine.players[0].puntosAcumulados = 30;
+                window.engine.players[1].puntosAcumulados = 120;
+                window.engine.players[1].eliminado = true;
+                window.engine.players[1].reenganches = 1;
+                window.engine.partidoFinalizado = true;
+                window.engine.ganadorPartido = 0;
+                window.engine.fase = 'fin_ronda';
+                window.engine.resultadoRonda = {
+                    ronda: 3, cortadorSeat: 0,
+                    detalles: [
+                        { seat: 0, name: 'TÚ', puntosRonda: 0, motivo: 'Corte 0' },
+                        { seat: 1, name: 'Bot Tatú', puntosRonda: 25, motivo: '+25 sueltos' }
+                    ]
+                };
+                window.renderJuego();
+                return {
+                    revDisplay: document.getElementById('btn-revancha').style.display,
+                    nextText: document.getElementById('btn-cerrar-fin-ronda').innerText
+                };
+            });
+            assert.strictEqual(endBtns.revDisplay, 'flex', 'Al terminar partido en singleplayer debe mostrarse Revancha');
+            assert(endBtns.nextText.includes('Lobby'), `Al terminar partido debe ofrecer Volver al Lobby, recibido: "${endBtns.nextText}"`);
+
+            // 3. Invitado sincroniza config (40 cartas, 50 pts) y marcador resalta 42/50 como .bad
+            const guestCheck = await page.evaluate(() => {
+                window.modoJuego = 'multiplayer';
+                window.miSeat = 1;
+                window.miRol = 'invitado';
+                window.aplicarEstadoJuegoRemoto({
+                    partidaToken: 7,
+                    config: { limitePuntos: 50, deckSize: 40, conComodines: false, limiteCorte: 5, permitirReenganche: true },
+                    rondaActual: 2, manoSeat: 0, turnoSeat: 0, fase: 'fin_ronda', deckCount: 20,
+                    partidoFinalizado: false,
+                    resultadoRonda: {
+                        ronda: 2, cortadorSeat: 0,
+                        detalles: [
+                            { seat: 0, name: 'Anfitrión', puntosRonda: 2, motivo: 'Corte' },
+                            { seat: 1, name: 'Invitado', puntosRonda: 12, motivo: '+12 sueltos' }
+                        ]
+                    },
+                    players: [
+                        { seat: 0, name: 'Anfitrión', puntosAcumulados: 15, cardCount: 7 },
+                        { seat: 1, name: 'Invitado', puntosAcumulados: 42, hand: [{ valor: 7, palo: 'Oro', id: 'g1' }] }
+                    ]
+                });
+                document.getElementById('btn-marcador').click();
+                const badCells = document.querySelectorAll('#marcador-tbody .rd-pts.bad').length;
+                return {
+                    deckSize: window.engine.config.deckSize,
+                    limite: window.engine.config.limitePuntos,
+                    comodines: window.engine.config.conComodines,
+                    token: window.engine.partidaToken,
+                    nextDisabled: document.getElementById('btn-cerrar-fin-ronda').disabled,
+                    badCells
+                };
+            });
+            assert.strictEqual(guestCheck.deckSize, 40, 'El invitado debe sincronizar deckSize=40');
+            assert.strictEqual(guestCheck.limite, 50, 'El invitado debe sincronizar limitePuntos=50');
+            assert.strictEqual(guestCheck.comodines, false, 'El invitado debe sincronizar conComodines=false');
+            assert.strictEqual(guestCheck.token, 7, 'El invitado debe sincronizar partidaToken');
+            assert.strictEqual(guestCheck.nextDisabled, true, 'El botón Siguiente Mano debe quedar deshabilitado para invitado');
+            assert.strictEqual(guestCheck.badCells, 1, 'Con limite=50, 42 pts (>= 80%) debe marcarse en rojo (.bad)');
+
+            await page.close();
+        });
+
     } finally {
         if (browser) await browser.close();
     }

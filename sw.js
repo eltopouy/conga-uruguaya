@@ -1,6 +1,6 @@
 // sw.js - Service Worker para Conga Uruguaya Offline PWA
 
-const CACHE_NAME = 'conga-uruguaya-v15';
+const CACHE_NAME = 'conga-uruguaya-v16';
 const PRECACHE_ASSETS = [
   './', './index.html', './guia-conga-uruguaya.html', './css/style.css', './manifest.json',
   './js/engine/CongaEngine.js', './js/engine/CongaBot.js',
@@ -21,8 +21,35 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
-  if (e.request.url.includes('firebaseio.com') || e.request.url.includes('googleapis.com')) return;
-  e.respondWith(caches.match(e.request).then(cached => cached || fetch(e.request).catch(() =>
-    e.request.mode === 'navigate' ? caches.match('./index.html') : undefined
-  )));
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = req.url;
+  if (url.includes('firebaseio.com') || url.includes('googleapis.com') || url.includes('gstatic.com')) return;
+  let parsed;
+  try { parsed = new URL(url); } catch (_) { return; }
+  if (parsed.origin !== self.location.origin) return;
+
+  const isAppShell = req.mode === 'navigate' || /\.(?:html|js|css|json)$/i.test(parsed.pathname);
+  if (isAppShell) {
+    e.respondWith(
+      fetch(req).then(res => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then(c => c.put(req, copy)).catch(() => {});
+        }
+        return res;
+      }).catch(() => caches.match(req).then(cached => cached || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())))
+    );
+    return;
+  }
+
+  e.respondWith(
+    caches.match(req).then(cached => cached || fetch(req).then(res => {
+      if (res && res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE_NAME).then(c => c.put(req, copy)).catch(() => {});
+      }
+      return res;
+    }).catch(() => Response.error()))
+  );
 });

@@ -411,13 +411,14 @@ forAll('P14: autoOrganizarMano preserva cartas y ordena melds + sueltas', 120,
     for (let i = unStart + 1; i < org.length; i++) assert.ok(org[i - 1].getPuntosSueltos() <= org[i].getPuntosSueltos());
   });
 
-// P15 (I20, CE-7, CE-8, CE-9): Sync remoto actualiza numJugadores y Firebase usa salas+juego==='conga'
-forAll('P15: Contratos multijugador (CE-7 numJugadores, salas/juego, permiteAcomodo)', 20,
+// P15 (I20, CE-7, CE-8, CE-9): Sync remoto actualiza numJugadores y Firebase usa salas_publicas+salas+juego==='conga'
+forAll('P15: Contratos multijugador (CE-7 numJugadores, salas_publicas/juego, permiteAcomodo)', 20,
   rng => rInt(rng, 2, 4),
   numP => {
     const fmSrc = fs.readFileSync(path.join(ROOT, 'js/firebasemanager.js'), 'utf8');
     const appSrc = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
-    assert.ok(fmSrc.includes("db.ref('salas')") && fmSrc.includes("d.juego === 'conga'"));
+    assert.ok(fmSrc.includes("db.ref('salas_publicas')") && fmSrc.includes('db.ref(`salas/${codigo}`)') && fmSrc.includes("d?.juego === 'conga'"));
+    assert.ok(fmSrc.includes("sala.juego && sala.juego !== 'conga'"), 'unirseSala debe rechazar salas de otros juegos');
     assert.ok(appSrc.includes('E.numJugadores = st.players.length'));
     assert.ok(appSrc.includes("permiteAcomodo") && appSrc.includes("Rival"));
     assert.ok(numP >= 2 && numP <= 4);
@@ -603,6 +604,25 @@ forAll('P24: SoundManager lazy AudioContext/volumen/ducking y StatsManager monó
     assert.strictEqual(s.derrotas, losses);
     assert.strictEqual(s.totalAchievements, 8);
     assert.strictEqual(ACHIEVEMENTS.length, 8);
+  });
+
+// P25 (Regresión v2.0.1): Sync config/partidaToken, creadorName fallback, XSS salas, SW network-first y WebRTC pending queue
+forAll('P25: Sync config/token, salas_publicas creadorName, sin onclick inline, SW v16 y WebRTC queues', 25,
+  rng => ({ deck: rng() < 0.5 ? 40 : 48, lim: [50, 100, 150][rInt(rng, 0, 2)] }),
+  ({ deck, lim }) => {
+    const fmSrc = fs.readFileSync(path.join(ROOT, 'js/firebasemanager.js'), 'utf8');
+    const appSrc = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
+    const cmSrc = fs.readFileSync(path.join(ROOT, 'js/chatmanager.js'), 'utf8');
+    const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+    assert.ok(fmSrc.includes('partidaToken:') && fmSrc.includes('creadorName: host') && fmSrc.includes('creador: host'));
+    assert.ok(fmSrc.includes('.transaction('), 'unirseSala debe usar transacción para evitar carreras');
+    assert.ok(appSrc.includes('s.creador || s.creadorName') && !appSrc.includes('onclick="window.unirseDesdeListaPublica'));
+    assert.ok(appSrc.includes("replace(/'/g, '&#039;')") && appSrc.includes('navigator.serviceWorker.register'));
+    assert.ok(appSrc.includes('E.config.deckSize = c.deckSize') && appSrc.includes('E.config.limitePuntos = c.limitePuntos'));
+    assert.ok(appSrc.includes('limitePuntos || 100) * 0.8'), 'Marcador debe escalar umbral rojo según limitePuntos');
+    assert.ok(cmSrc.includes('pendingOffer') && cmSrc.includes('pendingIce') && cmSrc.includes('_flushPendingIce'));
+    assert.ok(swSrc.includes("gstatic.com") && swSrc.includes("Response.error()") && swSrc.includes("isAppShell"));
+    assert.ok((deck === 40 || deck === 48) && (lim === 50 || lim === 100 || lim === 150));
   });
 
 console.log(`\n${'='.repeat(48)}\n🏁 RESULTADO PROPIEDADES: ${passed}/${passed + failed} suites pasadas.`);

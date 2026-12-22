@@ -114,6 +114,7 @@ class CongaEngine {
     Object.assign(this, { discardPile: [], cartaRobada: null, origenRobo: null, ultimoCortador: null, resultadoRonda: null, corteInfo: null, cartasAcomodadas: [] });
     for (const p of this.players) Object.assign(p, { hand: [], melds: [], unmelded: [], puntosSueltos: 0 });
     const mano = this.players[this.manoSeat]?.eliminado ? this._siguienteActivo(this.manoSeat) : this.manoSeat;
+    this.manoSeat = mano;
     this.turnoSeat = mano;
     for (let r = 0; r < 7; r++) for (let s = 0; s < this.numJugadores; s++) {
       if (!this.players[s].eliminado && this.deck.length) this.players[s].hand.push(this.deck.pop());
